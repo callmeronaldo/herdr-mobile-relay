@@ -21,6 +21,7 @@ function load(id){
 }
 const {ConversationLiveReader}=load('conversation-live');
 const {E2EESession}=load('e2ee');
+const {base64UrlDecode}=load('base64url');
 const {decodeConversationGzip,MAX_CONVERSATION_GZIP_BYTES}=load('conversation-gzip');
 const agent={relay_id:'r',raw_pane_id:'p',pane_id:'r:p',server_session_id:'primary',terminal_id:'t',generation:1,agent_session_id:'s',agent:'pi',cwd:'/fixture'};
 const caps={source:'pi_events',active_branch:true};
@@ -50,12 +51,33 @@ async function testStream(){
   const f=harness();f.reader.observe(agent,page);f.streams[0].reject(Error('network'));await wait();assert.equal(f.states.at(-1).state,'disconnected');f.reader.stop();
   console.log('PASS gap and disconnect require snapshot recovery');
 }
+async function testBinaryCodec(){
+ const vector=JSON.parse(fs.readFileSync(path.join(repo,'contracts/fixtures/e2ee/v2.json'),'utf8'));
+ const importKey=value=>crypto.subtle.importKey('raw',base64UrlDecode(value),'AES-GCM',false,['encrypt','decrypt']);
+ const phone=new E2EESession(await importKey(vector.c2s_key),await importKey(vector.s2c_key),'binary');
+ const record=vector.records.s2c;
+ const relayFrame=base64UrlDecode(record.binary_frame);
+ assert.deepEqual(Array.from(relayFrame.subarray(0,2)),[2,0]);
+ assert.equal(await phone.decrypt(relayFrame),record.plaintext);
+ const outbound=await phone.encrypt(JSON.stringify({type:'refresh_agents'}));
+ assert(outbound instanceof Uint8Array);
+ assert.deepEqual(Array.from(outbound.subarray(0,2)),[2,0]);
+ assert.equal(outbound.byteLength,10+Buffer.byteLength(JSON.stringify({type:'refresh_agents'}))+16);
+ console.log('PASS negotiated binary E2EE frame, Go vector decode and phone encode');
+}
+
 async function serverFrame(key,sequence,bytes){
   const iv=new Uint8Array(12);new DataView(iv.buffer).setBigUint64(4,BigInt(sequence));
   // Same AAD/nonce contract as the production server; verify via actual decoder.
   const prefix=new TextEncoder().encode("herdr-e2ee-v2 s2c");const aad=new Uint8Array(prefix.length+1+8);aad.set(prefix);new DataView(aad.buffer).setBigUint64(prefix.length+1,BigInt(sequence));
   const ciphertext=Buffer.from(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad,tagLength:128},key,bytes));
   return JSON.stringify({type:'e2ee',version:2,sequence,ciphertext:ciphertext.toString('base64url')});
+}
+async function serverBinaryFrame(key,sequence,bytes){
+  const iv=new Uint8Array(12);new DataView(iv.buffer).setBigUint64(4,BigInt(sequence));
+  const prefix=new TextEncoder().encode("herdr-e2ee-v2 s2c");const aad=new Uint8Array(prefix.length+1+8);aad.set(prefix);new DataView(aad.buffer).setBigUint64(prefix.length+1,BigInt(sequence));
+  const ciphertext=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad,tagLength:128},key,bytes));
+  const frame=new Uint8Array(10+ciphertext.length);frame[0]=2;frame[1]=0;new DataView(frame.buffer).setBigUint64(2,BigInt(sequence));frame.set(ciphertext,10);return frame;
 }
 async function pacedFixture(dir,key,frames,expected){
   const fixture=path.join(dir,'paced.json');fs.writeFileSync(fixture,JSON.stringify(frames));
@@ -74,9 +96,12 @@ async function pacedFixture(dir,key,frames,expected){
 }
 async function main(){
  await testStream();
+ await testBinaryCodec();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'herdr-gzip-'));
  try{
-  const fixtures=[{name:'small delta',text:'hello world'},...['internal/app/conversation_live.go','frontend/src/lib/conversation-history.ts','internal/protocol/testdata/outbound/agents.json'].map(file=>({name:file,text:fs.readFileSync(path.join(repo,file),'utf8')}))];
+  const sourceFiles=['internal/app/conversation_live.go','frontend/src/lib/conversation-history.ts','internal/protocol/testdata/outbound/agents.json'];
+  const largeText=fs.readFileSync(path.join(repo,sourceFiles[0]),'utf8');
+  const fixtures=[{name:'small delta',text:'hello world',action:'workspace_file'},...sourceFiles.map(file=>({name:file,text:fs.readFileSync(path.join(repo,file),'utf8'),action:'workspace_file'})),{name:'pane content',text:largeText,type:'pane_content'},{name:'pane delta',text:largeText,type:'pane_delta'},{name:'activity history',text:largeText,type:'activity_history'}];
   const input=path.join(dir,'input.json'),output=path.join(dir,'output.json');fs.writeFileSync(input,JSON.stringify(fixtures));
   console.log(execFileSync('go',['test','internal/transport/conversation_gzip.go','internal/transport/conversation_gzip_test.go','-run','TestConversationGzipWireFixture','-v'],{cwd:repo,encoding:'utf8',env:{...process.env,GOTOOLCHAIN:'local',GO111MODULE:'off',HERDR_GZIP_INPUT:input,HERDR_GZIP_OUTPUT:output}}));
   const results=JSON.parse(fs.readFileSync(output,'utf8'));const metrics=[];
@@ -84,10 +109,10 @@ async function main(){
   const session=new E2EESession(key,key);let sequence=0;const frames={old:[],new:[]},expected=[];
   for(const r of results){
    const raw=Buffer.from(r.raw,'base64'),encoded=Buffer.from(r.encoded,'base64');
-   const wire=await serverFrame(key,sequence,encoded),baseline=await serverFrame(key,sequence,raw);sequence++;
+   const wire=await serverFrame(key,sequence,encoded),baseline=await serverFrame(key,sequence,raw),binary=await serverBinaryFrame(key,sequence,encoded);sequence++;
    assert.equal(await session.decrypt(wire),raw.toString('utf8'));
    frames.old.push(baseline);frames.new.push(wire);expected.push(raw.toString('utf8'));
-   metrics.push({name:r.name,plain:raw.length,compressed:encoded.length,oldWire:Buffer.byteLength(baseline),newWire:Buffer.byteLength(wire)});
+   metrics.push({name:r.name,plain:raw.length,compressed:encoded.length,oldJsonWire:Buffer.byteLength(baseline),gzipJsonWire:Buffer.byteLength(wire),gzipBinaryWire:binary.byteLength});
   }
   console.log('PASS Go Gzip -> AES-GCM -> production TypeScript decoder, byte exact');
   await assert.rejects(()=>session.decrypt(awaitFramePlaceholder()),/sequence|frame|invalid/i);
