@@ -36,7 +36,7 @@ describe('shared composer safety', () => {
     clearPromptDraft(agent);
     relayStore.connections.set(new Map([[agent.relay_id, { status: 'connected', capabilities: ['secret_input', 'slash_commands'] }]] as never));
     vi.spyOn(relayStore, 'readPane').mockImplementation(() => {});
-    vi.spyOn(relayStore, 'watchPane').mockImplementation(() => {});
+    vi.spyOn(relayStore, 'watchPane').mockReturnValue(false);
     vi.spyOn(relayStore, 'unwatchPane').mockImplementation(() => {});
     vi.spyOn(relayStore, 'getConversationHistory').mockResolvedValue({ available: true, reason: '', entries: [], hasMore: false, total: 0 });
     vi.spyOn(relayStore, 'sendToAgent').mockResolvedValue({ type: 'command_result', request_id: 'sent', ok: true });
@@ -206,7 +206,7 @@ describe('shared composer safety', () => {
     const view = render(ConversationHistory, { agent });
     await vi.advanceTimersByTimeAsync(0);
     expect(relayStore.readPane).toHaveBeenCalledExactlyOnceWith(agent, true, 30);
-    expect(relayStore.watchPane).not.toHaveBeenCalled();
+    expect(relayStore.watchPane).toHaveBeenCalledExactlyOnceWith(agent, 30);
     for (let update = 0; update < 12; update++) {
       relayStore.connections.update((connections) => new Map(connections));
       await view.rerender({ agent: { ...agent, updated_at: update } });

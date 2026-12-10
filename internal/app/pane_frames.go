@@ -199,11 +199,22 @@ func unchangedPaneResponse(knownFingerprint string, response map[string]any) map
 		return nil
 	}
 	paneID, _ := response["pane_id"].(string)
-	return map[string]any{
+	unchanged := map[string]any{
 		"type":                "pane_unchanged",
 		"request_id":          response["request_id"],
 		"pane_id":             paneID,
 		"content_fingerprint": fingerprint,
 		"target":              response["target"],
 	}
+	// Content is unchanged, but classification and input-safety metadata are
+	// still freshly evaluated by preparePaneResponse and must reach the phone.
+	for _, key := range []string{
+		"format", "truncated", "viewport_only", "viewport_rows", "resize_settling",
+		"no_echo", "no_echo_prompt", "attention_kind", "prompt", "command", "options", "interaction",
+	} {
+		if value, exists := response[key]; exists {
+			unchanged[key] = value
+		}
+	}
+	return unchanged
 }

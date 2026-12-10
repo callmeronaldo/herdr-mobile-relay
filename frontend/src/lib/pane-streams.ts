@@ -33,8 +33,9 @@ export class PaneStreams {
   readonly frames = writable<Map<string, TerminalFrame>>(new Map());
 
   private framesValue = new Map<string, TerminalFrame>();
-  private pendingPaneReads = new Map<string, { requestId: string; requestedAt: number; startedAt: number }>();
-  private paneContentFingerprints = new Map<string, string>();
+  private pendingPaneReads = new Map<string, { requestId: string; requestedAt: number; startedAt: number; lines: number }>();
+  private paneContentFingerprints = new Map<string, { lines: number; fingerprint: string }>();
+  private watchedPaneLines = new Map<string, number>();
   private observations = new WeakMap<TerminalFrame, PaneConnection>();
   private watchedPanes = new Map<string, Agent>();
   private paneWatchesStarted = new Set<string>();
@@ -56,6 +57,7 @@ export class PaneStreams {
   reset(): void {
     this.pendingPaneReads.clear();
     this.paneContentFingerprints.clear();
+    this.watchedPaneLines.clear();
     this.watchedPanes.clear();
     this.paneWatchesStarted.clear();
   }
@@ -72,18 +74,47 @@ export class PaneStreams {
   }
 
   rereadWatched(relayId: string): void {
-    for (const watched of this.watchedPanes.values()) {
-      if (watched.relay_id === relayId) this.readPane(watched);
+    for (const [paneId, watched] of this.watchedPanes) {
+      if (watched.relay_id === relayId) this.readPane(watched, false, this.watchedPaneLines.get(paneId));
     }
   }
 
   handleUnchanged(relayId: string, message: Record<string, any>): void {
-    const { paneId, matches, staleRead, completeRead } = this.paneMessageContext(relayId, message);
+    const { paneId, matches, staleRead, inputTarget, completeRead } = this.paneMessageContext(relayId, message);
     if (staleRead || !matches) return;
-    completeRead();
-    if (typeof message.content_fingerprint === 'string' && message.content_fingerprint) {
-      this.paneContentFingerprints.set(paneId, message.content_fingerprint);
+    const completedRead = completeRead();
+    const lines = completedRead?.lines ?? this.watchedPaneLines.get(paneId) ?? this.paneBudget(relayId).lines;
+    const frame = this.framesValue.get(paneId);
+    const connection = this.owner.connection(relayId);
+    if (!frame || !message.content_fingerprint || this.fingerprintFor(paneId, lines) !== message.content_fingerprint
+      || (completedRead && typeof message.no_echo !== 'boolean')) {
+      const agent = this.owner.agents().find(candidate => candidate.pane_id === paneId) ?? this.watchedPanes.get(paneId);
+      if (agent) this.readPane(agent, true, lines);
+      return;
     }
+    if (completedRead) {
+      const noEcho = message.no_echo;
+      const nextFrame: TerminalFrame = {
+        ...frame,
+        readStartedAt: completedRead.startedAt,
+        receivedAt: performance.now(),
+        inputTarget: inputTarget ?? frame.inputTarget,
+        target: inputTarget ?? frame.target,
+        noEcho,
+        noEchoPrompt: noEcho
+          ? typeof message.no_echo_prompt === 'string' ? message.no_echo_prompt : frame.noEchoPrompt
+          : undefined,
+        format: String(message.format || frame.format || 'plain'),
+        truncated: typeof message.truncated === 'boolean' ? message.truncated : frame.truncated,
+        viewportOnly: typeof message.viewport_only === 'boolean' ? message.viewport_only : frame.viewportOnly,
+        viewportRows: typeof message.viewport_rows === 'number' ? message.viewport_rows : frame.viewportRows,
+        resizeSettling: message.resize_settling === true,
+      };
+      if (connection && typeof nextFrame.noEcho === 'boolean') this.observations.set(nextFrame, connection);
+      this.framesValue.set(paneId, nextFrame);
+      this.frames.set(new Map(this.framesValue));
+    }
+    this.owner.applyInteraction(paneId, message);
     this.startPaneWatch(paneId);
   }
 
@@ -91,26 +122,27 @@ export class PaneStreams {
     const { paneId, matches } = this.paneMessageContext(relayId, message);
     if (!matches) return;
     const watched = this.watchedPanes.get(paneId);
-    if (watched) this.readPane(watched, true);
+    if (watched) this.readPane(watched, true, this.watchedPaneLines.get(paneId));
   }
 
   handleDelta(relayId: string, message: Record<string, any>): void {
     const { paneId, matches, inputTarget } = this.paneMessageContext(relayId, message);
     if (!matches) return;
     const frame = this.framesValue.get(paneId);
-    const baseFingerprint = this.paneContentFingerprints.get(paneId);
+    const lines = this.watchedPaneLines.get(paneId) ?? this.paneBudget(relayId).lines;
+    const baseFingerprint = this.fingerprintFor(paneId, lines);
     const metadataOnly = baseFingerprint === message.base_fingerprint
       && message.base_fingerprint === message.content_fingerprint
       && Array.isArray(message.segments) && message.segments.length === 0;
-    const nextContent = frame && baseFingerprint === message.base_fingerprint
+    const nextContent = frame && baseFingerprint && baseFingerprint === message.base_fingerprint
       ? metadataOnly ? frame.content : applyPaneDelta(frame.content, message.segments)
       : null;
     const watched = this.watchedPanes.get(paneId);
     if (nextContent === null || typeof message.content_fingerprint !== 'string') {
-      if (watched) this.readPane(watched, true);
+      if (watched) this.readPane(watched, true, lines);
       return;
     }
-    this.paneContentFingerprints.set(paneId, message.content_fingerprint);
+    this.paneContentFingerprints.set(paneId, { lines, fingerprint: message.content_fingerprint });
     const deltaNoEcho = typeof message.no_echo === 'boolean' ? message.no_echo : frame?.noEcho;
     this.framesValue.set(paneId, {
       paneId,
@@ -136,10 +168,14 @@ export class PaneStreams {
   handleContent(relayId: string, message: Record<string, any>): void {
     const { paneId, matches, staleRead, inputTarget, completeRead } = this.paneMessageContext(relayId, message);
     if (staleRead || !matches) return;
-    const readStartedAt = completeRead();
+    const completedRead = completeRead();
+    const readStartedAt = completedRead?.startedAt;
+    const lines = completedRead?.lines ?? this.watchedPaneLines.get(paneId) ?? this.paneBudget(relayId).lines;
     const connection = this.owner.connection(relayId);
     if (typeof message.content_fingerprint === 'string' && message.content_fingerprint) {
-      this.paneContentFingerprints.set(paneId, message.content_fingerprint);
+      this.paneContentFingerprints.set(paneId, { lines, fingerprint: message.content_fingerprint });
+    } else {
+      this.paneContentFingerprints.delete(paneId);
     }
     const nextFrame: TerminalFrame = {
       readStartedAt,
@@ -179,7 +215,8 @@ export class PaneStreams {
     const readKey = targetStoreKey(identity.target);
     if (!readKey) return;
     const pending = this.pendingPaneReads.get(readKey);
-    if (!force && pending && Date.now() - pending.requestedAt < PANE_READ_RETRY_MS) return;
+    const requestedLines = lines ?? this.paneBudget(agent.relay_id).lines;
+    if (!force && pending?.lines === requestedLines && Date.now() - pending.requestedAt < PANE_READ_RETRY_MS) return;
     this.paneWatchesStarted.delete(agent.pane_id);
     const requestId = commandRequestId();
     const startedAt = performance.now();
@@ -187,21 +224,26 @@ export class PaneStreams {
       type: 'read_pane',
       request_id: requestId,
       pane_id: agent.raw_pane_id,
-      lines: lines ?? this.paneBudget(agent.relay_id).lines,
+      lines: requestedLines,
       format: 'ansi',
-      content_fingerprint: force || lines !== undefined ? '' : this.paneContentFingerprints.get(agent.pane_id) || '',
+      content_fingerprint: force ? '' : this.fingerprintFor(agent.pane_id, requestedLines),
       ...identity,
     });
-    if (sent) this.pendingPaneReads.set(readKey, { requestId, startedAt, requestedAt: Date.now() });
+    if (sent) this.pendingPaneReads.set(readKey, { requestId, startedAt, requestedAt: Date.now(), lines: requestedLines });
   }
 
-  watchPane(agent: Agent): void {
+  watchPane(agent: Agent, lines?: number): boolean {
     this.watchedPanes.set(agent.pane_id, agent);
+    if (this.watchedPaneLines.get(agent.pane_id) !== lines) this.paneWatchesStarted.delete(agent.pane_id);
+    if (lines === undefined) this.watchedPaneLines.delete(agent.pane_id);
+    else this.watchedPaneLines.set(agent.pane_id, lines);
     this.startPaneWatch(agent.pane_id);
+    return Boolean(this.owner.connection(agent.relay_id)?.capabilities.includes('pane_realtime_delta'));
   }
 
   unwatchPane(agent: Agent): void {
     this.watchedPanes.delete(agent.pane_id);
+    this.watchedPaneLines.delete(agent.pane_id);
     this.paneWatchesStarted.delete(agent.pane_id);
     const connection = this.owner.connection(agent.relay_id);
     const identity = agentTargetPayload(agent);
@@ -240,10 +282,10 @@ export class PaneStreams {
       matches: !hasTarget || Boolean(target && agent && targetRefMatchesAgent(target, agent)),
       staleRead: Boolean(message.request_id && message.request_id !== pendingRead?.requestId),
       inputTarget: !message.error && hasTarget ? target : undefined,
-      completeRead: (): number | undefined => {
+      completeRead: (): { startedAt: number; lines: number } | undefined => {
         if (!readKey || !pendingRead || message.request_id !== pendingRead.requestId) return;
         this.pendingPaneReads.delete(readKey);
-        return !message.error ? pendingRead.startedAt : undefined;
+        return !message.error ? { startedAt: pendingRead.startedAt, lines: pendingRead.lines } : undefined;
       },
     };
   }
@@ -264,21 +306,28 @@ export class PaneStreams {
     if (!agent || this.paneWatchesStarted.has(paneId)) return;
     const connection = this.owner.connection(agent.relay_id);
     if (!connection?.capabilities.includes('pane_realtime_delta')) return;
-    const contentFingerprint = this.paneContentFingerprints.get(paneId);
+    const lines = this.watchedPaneLines.get(paneId) ?? this.paneBudget(agent.relay_id).lines;
+    const contentFingerprint = this.fingerprintFor(paneId, lines);
     const identity = agentTargetPayload(agent);
     const readKey = identity && targetStoreKey(identity.target);
-    if (!contentFingerprint || !identity || !readKey || this.pendingPaneReads.has(readKey)) return;
+    if (!this.paneContentFingerprints.has(paneId) || !identity || !readKey || this.pendingPaneReads.has(readKey)) return;
     const budget = this.paneBudget(agent.relay_id);
     const sent = this.owner.sendRaw(agent.relay_id, {
       type: 'watch_pane',
       pane_id: agent.raw_pane_id,
-      lines: budget.lines,
+      lines,
       interval_ms: budget.intervalMs,
       format: 'ansi',
       content_fingerprint: contentFingerprint,
       ...identity,
     });
     if (sent) this.paneWatchesStarted.add(paneId);
+  }
+
+  private fingerprintFor(paneId: string, lines: number): string {
+    // Only the snapshot currently held by the UI is a valid delta base.
+    const snapshot = this.paneContentFingerprints.get(paneId);
+    return snapshot?.lines === lines ? snapshot.fingerprint : '';
   }
 
   /**
