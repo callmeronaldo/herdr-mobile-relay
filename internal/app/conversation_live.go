@@ -529,15 +529,29 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 		reply.fail("Conversation subscription changed")
 		return
 	}
-	if feed.waiting[client.ID()] != nil {
-		feed.mu.Unlock()
-		reply.fail("Conversation request already pending")
-		return
+	if pending := feed.waiting[client.ID()]; pending != nil {
+		if !inbound.Stream {
+			feed.mu.Unlock()
+			reply.fail("Conversation request already pending")
+			return
+		}
+		close(pending)
 	}
 	cancelled := make(chan struct{})
 	feed.waiting[client.ID()] = cancelled
 	feed.clients[client.ID()] = time.Now()
 	feed.mu.Unlock()
+	if inbound.Stream {
+		// Like pane watches, streams are owned by their client subscription,
+		// not by the bounded command-handler pool.
+		go s.runConversationUpdates(client, inbound, feed, cancelled, reply)
+		return
+	}
+	s.runConversationUpdates(client, inbound, feed, cancelled, reply)
+}
+
+func (s *Server) runConversationUpdates(client *transport.ClientConn, inbound protocol.Inbound, feed *conversationFeed, cancelled chan struct{}, reply commandReply) {
+	action := "get_conversation_updates"
 	defer func() {
 		feed.mu.Lock()
 		if feed.waiting[client.ID()] == cancelled {
@@ -547,18 +561,31 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 	}()
 	timeout := time.NewTimer(10 * time.Second)
 	defer timeout.Stop()
+	after, textDelta := inbound.After, inbound.TextDelta && !inbound.Stream
 	for {
+		select {
+		case <-client.Context().Done():
+			return
+		case <-cancelled:
+			return
+		default:
+		}
 		feed.mu.Lock()
+		if feed.waiting[client.ID()] != cancelled {
+			feed.mu.Unlock()
+			return
+		}
+		feed.clients[client.ID()] = time.Now()
 		batch := conversationBatch{Kind: "heartbeat", SourceRevision: feed.revision, Sequence: feed.sequence, Entries: []conversation.Entry{}, Remove: []string{}, Capabilities: feed.capabilities}
 		var previous conversationBatch
-		if inbound.SourceRevision != feed.revision || len(feed.batches) > 0 && inbound.After+1 < feed.batches[0].Sequence {
+		if inbound.SourceRevision != feed.revision || after > feed.sequence || len(feed.batches) > 0 && after+1 < feed.batches[0].Sequence {
 			batch.Kind = "reset"
 		} else {
 			for _, item := range feed.batches {
-				if item.Sequence == inbound.After {
+				if item.Sequence == after {
 					previous = item
 				}
-				if item.Sequence > inbound.After {
+				if item.Sequence > after {
 					batch = item
 					break
 				}
@@ -589,24 +616,42 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 		if ready {
 			feed.mu.Lock()
 			currentSubscription := feed.subscriptions[client.ID()]
-			if currentSubscription == inbound.SubscriptionID {
+			currentRequest := feed.waiting[client.ID()] == cancelled
+			if currentSubscription == inbound.SubscriptionID && currentRequest {
 				batch = feed.databaseBatchLocked(client.ID(), batch)
 			}
 			feed.mu.Unlock()
-			if currentSubscription != inbound.SubscriptionID {
+			if currentSubscription != inbound.SubscriptionID || !currentRequest {
 				return
 			}
 			batch.SubscriptionID = inbound.SubscriptionID
 			batch = batch.withEditDiffs(feed.agent.Agent)
-			if inbound.TextDelta {
+			if textDelta {
 				batch = batch.withTextPatches(previous)
 			}
 			if !s.conversationCurrent(feed) || s.authorizeDeviceAction(client, protocol.ActionMetadata{Operation: action, Class: protocol.ActionReadOnly}, "") != nil {
 				reply.fail("Conversation source disconnected")
 				return
 			}
-			reply.complete(batch)
-			return
+			if !inbound.Stream {
+				reply.complete(batch)
+				return
+			}
+			if !s.hub.SendStream(client, coordinator.CommandResultMessage(&coordinator.CommandResult{
+				RequestID: inbound.RequestID, Action: action, PaneID: inbound.PaneID,
+				OK: true, Phase: "streaming", Data: batch,
+			}), cancelled) {
+				return
+			}
+			if batch.Kind == "reset" {
+				return
+			}
+			if batch.Kind == "batch" {
+				after = batch.Sequence
+				textDelta = true
+			}
+			timeout.Stop()
+			timeout.Reset(10 * time.Second)
 		}
 	}
 }

@@ -208,6 +208,8 @@
     mounted = true;
     liveReader = new ConversationLiveReader({
       request: (target, revision, after, signal, subscription, textDelta) => relayStore.getConversationUpdates(target, revision, after, signal, subscription, textDelta),
+      supportsStream: target => relayStore.supportsConversationStream(target),
+      stream: (target, revision, after, signal, subscription, receive) => relayStore.streamConversationUpdates(target, revision, after, signal, subscription, receive),
       unsubscribe: (target, subscription) => relayStore.stopConversationUpdates(target, subscription),
       apply: (revision, incoming, sequence) => historyController?.applyLiveEntries(revision, incoming, sequence) === true,
       reset: () => historyController?.returnToLatest(),

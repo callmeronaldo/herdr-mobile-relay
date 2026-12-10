@@ -218,6 +218,7 @@ interface PendingOperation {
 }
 
 interface PendingRequest extends PendingOperation {
+  onStream?: (result: CommandResult) => void;
   action: string;
   actionId?: string;
   resolve: (result: CommandResult) => void;
@@ -1484,6 +1485,7 @@ class RelayStore {
     timeoutMs = payload.type === 'agent_start' ? AGENT_START_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
     allowProtocolMismatch = false,
     signal?: AbortSignal,
+    onStream?: (result: CommandResult) => void,
   ): Promise<CommandResult> {
     const connection = this.connectionsValue.get(relayId);
     if (!connection || connection.status !== 'connected') {
@@ -1536,6 +1538,7 @@ class RelayStore {
           ...base,
           action: String(payload.action || payload.type),
           actionId: actionId || undefined,
+          onStream,
         };
       },
     });
@@ -1720,14 +1723,14 @@ class RelayStore {
   }
 
 
-  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal): Promise<CommandResult> {
+  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal, onStream?: (result: CommandResult) => void): Promise<CommandResult> {
     const identity = agentTargetPayload(agent);
     if (!identity) return Promise.reject(new CommandError('This agent no longer has an exact terminal identity'));
     return this.sendCommand(agent.relay_id, {
       ...payload,
       pane_id: agent.raw_pane_id,
       ...identity,
-    }, timeoutMs, false, signal);
+    }, timeoutMs, false, signal, onStream);
   }
 
   async loadPiPromptCapability(agent: Agent): Promise<PiPromptCapability> {
@@ -2012,6 +2015,15 @@ class RelayStore {
   private handleCommandResult(relayId: string, result: CommandResult): void {
     const pending = this.pendingRequests.get(result.request_id);
     if (!pending || pending.relayId !== relayId) return;
+    if (result.phase === 'streaming' && result.ok && pending.onStream && result.action === pending.action) {
+      resetPendingDeadline(pending, () => {
+        pending.cleanup?.();
+        this.pendingRequests.delete(result.request_id);
+        pending.reject(dispatchedUnknownError('Conversation stream timed out'));
+      }, 30_000);
+      pending.onStream(result);
+      return;
+    }
     if (result.phase === 'accepted') {
       if (pending.action === 'agent_start') {
         this.showToast('Start accepted; waiting for confirmation…');
@@ -2169,6 +2181,16 @@ class RelayStore {
   async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta = false): Promise<import('./types').ConversationBatch> {
     const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}) }, 15_000, signal);
     return normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  supportsConversationStream(agent: Agent): boolean {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_stream') === true;
+  }
+
+  async streamConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, receive: (batch: import('./types').ConversationBatch) => void): Promise<void> {
+    await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, stream: true }, 30_000, signal, result => {
+      receive(normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs')));
+    });
   }
 
   stopConversationUpdates(agent: Agent, subscriptionId: string): void {

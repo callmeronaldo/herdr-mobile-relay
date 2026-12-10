@@ -212,6 +212,7 @@ type Inbound struct {
 	SubscriptionID       string          `json:"subscription_id,omitempty"`
 	Observe              bool            `json:"observe,omitempty"`
 	After                uint64          `json:"after,omitempty"`
+	Stream               bool            `json:"stream,omitempty"`
 	TextDelta            bool            `json:"text_delta,omitempty"`
 	SourceRevision       string          `json:"source_revision,omitempty"`
 	Retry                bool            `json:"retry,omitempty"`
@@ -505,6 +506,7 @@ var Capabilities = []string{
 	"slash_commands",
 	"conversation_history",
 	"conversation_activity",
+	"conversation_stream",
 	"conversation_edit_diffs",
 	"workspace_inspection",
 	"invitation_qr",

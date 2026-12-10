@@ -346,13 +346,14 @@ func (h *Hub) runOrderedIngress() {
 func (h *Hub) writePump(client *ClientConn) {
 	defer close(client.done)
 	for {
-		data, ok := client.buf.Pop()
+		item, ok := client.buf.popMessage()
 		if !ok {
 			return
 		}
+		data := item.data
 		if client.secure != nil {
 			var err error
-			data, err = client.secure.seal(data)
+			data, err = client.secure.seal(compressConversationPayload(data, client.secure.gzip))
 			if err != nil {
 				client.logger.Debug("encrypt failed, evicting", "error", err)
 				h.removeClient(client)
@@ -367,6 +368,41 @@ func (h *Hub) writePump(client *ClientConn) {
 			h.removeClient(client)
 			return
 		}
+		if item.written != nil {
+			close(item.written)
+		}
+	}
+}
+
+// SendStream admits one non-replaceable event and waits for its transport write.
+// The feed cannot fill the send buffer while the network is stalled.
+func (h *Hub) SendStream(client *ClientConn, message any, cancelled <-chan struct{}) bool {
+	data, kind, _, err := encodeMessage(message)
+	if err != nil {
+		return false
+	}
+	select {
+	case <-client.ctx.Done():
+		return false
+	case <-cancelled:
+		return false
+	default:
+	}
+	written := make(chan struct{})
+	if client.buf.pushMessage(data, kind, false, written) == pushRejected {
+		h.slowClientEvictions.Add(1)
+		h.removeClient(client)
+		return false
+	}
+	observeAtomicMax(&h.outboundHighWaterItem, uint64(client.buf.Len()))
+	observeAtomicMax(&h.outboundHighWaterByte, uint64(client.buf.Bytes()))
+	select {
+	case <-written:
+		return true
+	case <-client.ctx.Done():
+		return false
+	case <-cancelled:
+		return false
 	}
 }
 
