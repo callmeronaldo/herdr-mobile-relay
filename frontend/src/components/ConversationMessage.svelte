@@ -56,6 +56,7 @@
     fileLinks,
     awaiting = null,
     collapseTools = false,
+    loadToolDetail,
   }: {
     text: string;
     role?: string;
@@ -68,6 +69,7 @@
     fileLinks?: FileLinkContext | null;
     awaiting?: 'below' | 'elsewhere' | null;
     collapseTools?: boolean;
+    loadToolDetail?: (ref: string, signal: AbortSignal) => Promise<ConversationTool>;
   } = $props();
 
   let markdownNode = $state<HTMLElement>();
@@ -144,7 +146,7 @@
     {#if tool.truncated}<p>Tool detail was truncated by the relay.</p>{/if}
   </section>
 {:else}
-  <ConversationToolCard {tool} diff={showDiffs ? tool.diff : undefined} {viewState} {provisional} {loadSyntax} cardKey={`${tool.id || tool.name}:${index}`} />
+  <ConversationToolCard {tool} {showDiffs} {loadToolDetail} diff={showDiffs ? tool.diff : undefined} {viewState} {provisional} {loadSyntax} cardKey={`${tool.id || tool.name}:${index}`} />
 {/if}
 {/snippet}
 

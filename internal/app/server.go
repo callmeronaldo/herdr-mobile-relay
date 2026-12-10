@@ -133,9 +133,10 @@ type Server struct {
 	// Optional test hook between history loading and tuple revalidation.
 	conversationHistoryReadObserver func()
 
-	conversationLiveMu  sync.Mutex
-	conversationFeeds   map[string]*conversationFeed
-	conversationClients map[string]*conversationFeed
+	conversationLiveMu      sync.Mutex
+	conversationFeeds       map[string]*conversationFeed
+	conversationClients     map[string]*conversationFeed
+	conversationToolDetails conversation.ToolDetailCache
 
 	paneWatchMu sync.Mutex
 	paneWatches map[string]*paneWatch

@@ -1,5 +1,7 @@
 <script lang="ts">
   import ConversationMessage from '$components/ConversationMessage.svelte';
+  import { relayStore } from '$lib/store';
+  import { targetRefForAgent } from '$lib/resource-id';
   import ConversationMessageActions from '$components/ConversationMessageActions.svelte';
   import type { LoadSyntax } from '$lib/code-reading';
   import type { ConversationMessageViewState } from '$lib/conversation-message-state';
@@ -41,7 +43,9 @@
   {:else}
     <span class="sr-only">{author}</span>
   {/if}
-  <ConversationMessage role={entry.role} {viewState} text={entry.text} tools={entry.tools} {showDiffs} {loadSyntax} {provisional} {highlight} {fileLinks} {awaiting} collapseTools={compact} />
+  {#key JSON.stringify(targetRefForAgent(agent))}
+  <ConversationMessage loadToolDetail={(ref, signal) => relayStore.getConversationToolDetail(agent, ref, signal)} role={entry.role} {viewState} text={entry.text} tools={entry.tools} {showDiffs} {loadSyntax} {provisional} {highlight} {fileLinks} {awaiting} collapseTools={compact} />
+  {/key}
   {#if compact && entry.text.trim() && !provisional}
     <footer class="chat-turn-actions"><ConversationMessageActions {entry} {agent} {agentName} includeCode={false} /></footer>
   {/if}

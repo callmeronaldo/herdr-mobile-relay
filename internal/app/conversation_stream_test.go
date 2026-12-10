@@ -70,7 +70,7 @@ func TestConversationStreamDeliversConsecutiveBatchesWithoutRequests(t *testing.
 			return envelope.Phase, envelope.Data
 		}
 	}
-	send(map[string]any{"type": "get_conversation_updates", "request_id": "stream", "subscription_id": "sub", "source_revision": "rev", "after": 0, "stream": true})
+	send(map[string]any{"type": "get_conversation_updates", "request_id": "stream", "subscription_id": "sub", "source_revision": "rev", "after": 0, "stream": true, "tool_summaries": true})
 	phase, first := read("stream")
 	if phase != "streaming" || first.Sequence != 1 || len(first.Entries) != 1 || len(first.TextPatches) != 0 {
 		t.Fatalf("first: %s %+v", phase, first)
@@ -88,6 +88,16 @@ func TestConversationStreamDeliversConsecutiveBatchesWithoutRequests(t *testing.
 		if seq == 3 && (len(b.TextPatches) != 0 || len(b.Entries) != 1 || b.Entries[0].Text != "final version") {
 			t.Fatalf("rewritten message did not use a full entry: %+v", b)
 		}
+	}
+	fullTool := conversation.ToolActivity{ID: "tool", Name: "read", Output: strings.Repeat("source code\n", 200)}
+	feed.publish(conversationBatch{Kind: "batch", Sequence: 4, SourceRevision: "rev", Entries: []conversation.Entry{{ID: "live:tool", Role: "assistant", Tools: []conversation.ToolActivity{fullTool}}}, State: "generating", Capabilities: &conversation.SourceCapabilities{Source: "pi_events"}})
+	_, fourth := read("stream")
+	tool := fourth.Entries[0].Tools[0]
+	if tool.DetailRef == "" || tool.Output != "" {
+		t.Fatalf("tool not summarized: %+v", tool)
+	}
+	if raw, ok := s.conversationToolDetails.Get(conversationScope(agent), tool.DetailRef); !ok || !strings.Contains(string(raw), "source code") {
+		t.Fatal("tool detail not retained")
 	}
 	send(map[string]any{"type": "unwatch_conversation", "request_id": "stop", "subscription_id": "sub"})
 	if phase, _ := read("stop"); phase != "completed" {

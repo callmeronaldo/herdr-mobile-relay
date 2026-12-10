@@ -7,7 +7,7 @@ import { inputContextIdentity } from './input-target-state';
 import { terminalInputDelivery } from './terminal-input-delivery.svelte';
 import { piPromptTarget, piPromptDelivery, validPiPromptText, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
 import { clearConversationPreviews, clearConversationPreviewsForRelay } from './conversation-cache-control';
-import { normalizeConversationBatch, normalizeConversationPage } from './conversation-page';
+import { normalizeConversationBatch, normalizeConversationPage, normalizeConversationToolDetail } from './conversation-page';
 import {
   AttachmentBatchController,
   type AttachmentUploadCallbacks,
@@ -2174,13 +2174,23 @@ class RelayStore {
       limit,
       retry: request.retry,
       observe: this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_activity') === true,
+      ...this.conversationToolSummaryRequest(agent),
     }, 20_000, request.signal);
     return normalizeConversationPage(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 
   async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta = false): Promise<import('./types').ConversationBatch> {
-    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}) }, 15_000, signal);
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}), ...this.conversationToolSummaryRequest(agent) }, 15_000, signal);
     return normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  private conversationToolSummaryRequest(agent: Agent): { tool_summaries?: true } {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_tool_details') ? { tool_summaries: true } : {};
+  }
+
+  async getConversationToolDetail(agent: Agent, detailRef: string, signal: AbortSignal): Promise<import('./types').ConversationTool> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_tool_detail', detail_ref: detailRef }, 20_000, signal);
+    return normalizeConversationToolDetail(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 
   supportsConversationStream(agent: Agent): boolean {
@@ -2188,7 +2198,7 @@ class RelayStore {
   }
 
   async streamConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, receive: (batch: import('./types').ConversationBatch) => void): Promise<void> {
-    await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, stream: true }, 30_000, signal, result => {
+    await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, stream: true, ...this.conversationToolSummaryRequest(agent) }, 30_000, signal, result => {
       receive(normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs')));
     });
   }

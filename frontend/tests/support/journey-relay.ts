@@ -253,7 +253,7 @@ export async function boot(page: Page, relays: RelayFixture[] = [], path = '/', 
           }));
           return;
         }
-        if (message.type === 'get_conversation_updates') return;
+        if (message.type === 'get_conversation_updates' || message.type === 'get_conversation_tool_detail') return;
         if (message.type === 'get_conversation_history') {
           const cursor = typeof message.cursor === 'string' ? message.cursor : '';
           const older = Boolean(cursor);

@@ -57,6 +57,8 @@ type ToolActivity struct {
 	Error              bool      `json:"error,omitempty"`
 	Truncated          bool      `json:"truncated,omitempty"`
 	Diff               *EditDiff `json:"diff,omitempty"`
+	DetailRef          string    `json:"detail_ref,omitempty"`
+	Summary            string    `json:"summary,omitempty"`
 }
 
 type Entry struct {

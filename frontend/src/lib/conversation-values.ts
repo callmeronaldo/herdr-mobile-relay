@@ -15,6 +15,7 @@ export function estimateEntriesBytes(entries: ConversationEntry[]): number {
   return entries.reduce((total, entry) => total + 96 + entry.id.length * 2 + entry.timestamp.length * 2 + entry.text.length * 2
     + (entry.tools || []).reduce((tools, tool) => tools + 64 + (tool.id?.length || 0) * 2 + tool.name.length * 2
       + (tool.input?.length || 0) * 2 + (tool.output?.length || 0) * 2
+      + ((tool.detailRef?.length || 0) + (tool.summary?.length || 0)) * 2
       + estimateDiffBytes(tool.diff), 0), 0);
 }
 

@@ -161,6 +161,11 @@ func (s *Server) handleConversationHistory(client *transport.ClientConn, inbound
 		reply.fail("Agent changed while conversation history was loading")
 		return
 	}
+	if inbound.ToolSummaries && inbound.Target != nil && agentkind.Of(agent.Agent) == agentkind.Pi {
+		scope := conversationScope(agent)
+		page.Entries = s.conversationToolDetails.Summarize(scope, page.Entries)
+		page.Provisional = s.conversationToolDetails.Summarize(scope, page.Provisional)
+	}
 	reply.complete(page)
 }
 

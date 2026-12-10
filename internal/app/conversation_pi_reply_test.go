@@ -307,9 +307,21 @@ func TestObservedPiRepliesFitRelayEncoderAndRetainLiveDiff(t *testing.T) {
 		t.Fatal("oversized provisional payload did not remain readable with an omission notice")
 	}
 
+	var lazy conversation.BrowsePage
+	request(map[string]any{"type": "get_conversation_history", "observe": true, "limit": 2, "tool_summaries": true}, &lazy)
+	tool := lazy.Entries[len(lazy.Entries)-1].Tools[0]
+	if tool.DetailRef == "" || tool.Output != "" {
+		t.Fatalf("history did not summarize large output: %+v", tool)
+	}
+	var detail conversation.ToolActivity
+	request(map[string]any{"type": "get_conversation_tool_detail", "detail_ref": tool.DetailRef}, &detail)
+	if detail.Output != output {
+		t.Fatal("history tool detail was not restored")
+	}
+
 	close(finished)
 	var batch conversationBatch
-	request(map[string]any{"type": "get_conversation_updates", "subscription_id": initial.SubscriptionID, "source_revision": revision, "after": initial.Sequence}, &batch)
+	request(map[string]any{"type": "get_conversation_updates", "subscription_id": lazy.SubscriptionID, "source_revision": revision, "after": lazy.Sequence}, &batch)
 	if batch.Kind != "batch" || batch.Sequence != 2 || len(batch.Entries) != 1 || len(batch.Entries[0].Tools) != 1 || !reflect.DeepEqual(batch.Remove, []string{active.ID}) {
 		t.Fatalf("batch = %+v", batch)
 	}
