@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,6 +68,9 @@ func TestPlistEscapesValuesAndRunsOnce(t *testing.T) {
 }
 
 func TestPlistParsesAsPropertyList(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS plutil JSON conversion")
+	}
 	plutil, err := exec.LookPath("plutil")
 	if err != nil {
 		t.Skip("plutil is only available on macOS")
