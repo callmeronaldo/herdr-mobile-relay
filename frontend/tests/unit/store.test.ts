@@ -165,6 +165,29 @@ describe('relay command store', () => {
     }
   });
 
+  it('delivers continuous updates on one request and drops frames after abort', async () => {
+    const socket = connectRelay({ capabilities: ['conversation_activity', 'conversation_stream'] });
+    const config = get(relayStore.relayConfigs)[0];
+    const agent = preferenceAgent(config.id, 'w1:p1', 'terminal');
+    const controller = new AbortController();
+    const receive = vi.fn();
+    expect(relayStore.supportsConversationStream(agent)).toBe(true);
+    const pending = relayStore.streamConversationUpdates(agent, 'rev', 0, controller.signal, 'sub', receive);
+    const rejected = expect(pending).rejects.toThrow();
+    const request = socket.messages().find(message => message.type === 'get_conversation_updates');
+    expect(request).toMatchObject({ stream: true, after: 0, subscription_id: 'sub' });
+    const event = (sequence: number) => socket.message({ type: 'command_result', request_id: request!.request_id, action: 'get_conversation_updates', ok: true, phase: 'streaming', data: {
+      kind: 'batch', subscription_id: 'sub', source_revision: 'rev', sequence, entries: [], remove: [], state: 'ready',
+    } });
+    event(1); event(2); event(3);
+    expect(receive.mock.calls.map(([batch]) => batch.sequence)).toEqual([1, 2, 3]);
+    expect(socket.messages().filter(message => message.type === 'get_conversation_updates')).toHaveLength(1);
+    controller.abort();
+    await rejected;
+    event(4);
+    expect(receive).toHaveBeenCalledTimes(3);
+  });
+
   it.each(['reader', 'controller'] as const)('only acknowledges a done pane as a controller (%s)', async (role) => {
     const socket = connectRelay({ capabilities: [] });
     socket.message({ type: 'agents', agents: [{ ...exactAgentFields(), pane_id: 'w1:p1', agent: 'codex', status: 'succeeded', status_since_at: 100 }] });

@@ -67,7 +67,7 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 	if auditedWrite {
 		s.recordWriteAudit(client, inbound, nil)
 	}
-	if !coordinated {
+	if !coordinated && !(action == "get_conversation_updates" && inbound.Stream) {
 		admitted()
 	}
 

@@ -7,6 +7,8 @@ export const LIVE_MAX_ENTRIES = 16;
 export type LiveReaderState = 'synchronizing' | 'live' | 'recorded' | 'disconnected' | 'incomplete' | 'paused' | 'unavailable';
 export interface LiveReaderOptions {
   request: (agent: Agent, revision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta: boolean) => Promise<ConversationBatch>;
+  supportsStream?: (agent: Agent) => boolean;
+  stream?: (agent: Agent, revision: string, after: number, signal: AbortSignal, subscriptionId: string, receive: (batch: ConversationBatch) => void) => Promise<void>;
   unsubscribe: (agent: Agent, subscriptionId: string) => void;
   apply: (revision: string, entries: ConversationEntry[], sequence: number) => boolean;
   reset: () => void;
@@ -74,44 +76,55 @@ export class ConversationLiveReader {
   }
 
   private async run(epoch: number, abort: AbortController): Promise<void> {
-    let textDelta = false; // Establish an acknowledged full batch after every snapshot or reconnect.
-    while (this.active && this.agent && epoch === this.epoch && !abort.signal.aborted) {
-      try {
-        const batch = await this.options.request(this.agent, this.revision, this.sequence, abort.signal, this.subscription, textDelta);
-        if (epoch !== this.epoch || abort.signal.aborted) return;
-        if (batch.subscriptionId !== this.subscription || batch.kind === 'reset' || batch.sourceRevision !== this.revision || batch.sequence < this.sequence
-          || (batch.kind !== 'heartbeat' && batch.sequence !== this.sequence + 1)) {
-          this.resynchronize('synchronizing');
-          return;
-        }
-        if (batch.kind === 'heartbeat') {
-          if (batch.sequence !== this.sequence) { this.resynchronize('synchronizing'); return; }
-          this.publish(batch.state);
-          continue;
-        }
-        const entries = expandConversationTextPatches(batch, this.tail, textDelta);
-        if (!entries) { this.resynchronize('synchronizing'); return; }
-        const committed = entries.filter(entry => !entry.id.startsWith('live:'));
-        if (!this.options.apply(this.revision, committed, batch.sequence)) {
-          this.options.onState('incomplete', [...this.tail.values()], this.capabilities);
-          this.stop();
-          return;
-        }
-        for (const id of batch.remove) this.tail.delete(id);
-        for (const entry of entries) if (entry.id.startsWith('live:')) this.tail.set(entry.id, entry);
-        if (!this.fitTail()) {
-          this.resynchronize('incomplete');
-          return;
-        }
-        this.sequence = batch.sequence;
-        textDelta = this.capabilities?.source === 'pi_events';
-        this.publish(batch.state);
-      } catch {
-        if (epoch !== this.epoch || abort.signal.aborted) return;
-        this.resynchronize('disconnected');
+    let textDelta = false; // Establish a full batch after every snapshot or reconnect.
+    const current = () => this.active && this.agent !== null && epoch === this.epoch && !abort.signal.aborted;
+    const receive = (batch: ConversationBatch) => {
+      if (!current()) return;
+      if (!this.receiveBatch(batch, textDelta)) return;
+      if (batch.kind === 'batch') textDelta = this.capabilities?.source === 'pi_events';
+    };
+    try {
+      if (this.agent && this.options.stream && this.options.supportsStream?.(this.agent)) {
+        await this.options.stream(this.agent, this.revision, this.sequence, abort.signal, this.subscription, receive);
+        if (current()) this.resynchronize('disconnected');
         return;
       }
+      while (current() && this.agent) {
+        receive(await this.options.request(this.agent, this.revision, this.sequence, abort.signal, this.subscription, textDelta));
+      }
+    } catch {
+      if (current()) this.resynchronize('disconnected');
     }
+  }
+
+  private receiveBatch(batch: ConversationBatch, textDelta: boolean): boolean {
+    if (batch.subscriptionId !== this.subscription || batch.kind === 'reset' || batch.sourceRevision !== this.revision || batch.sequence < this.sequence
+      || (batch.kind !== 'heartbeat' && batch.sequence !== this.sequence + 1)) {
+      this.resynchronize('synchronizing');
+      return false;
+    }
+    if (batch.kind === 'heartbeat') {
+      if (batch.sequence !== this.sequence) { this.resynchronize('synchronizing'); return false; }
+      this.publish(batch.state);
+      return true;
+    }
+    const entries = expandConversationTextPatches(batch, this.tail, textDelta);
+    if (!entries) { this.resynchronize('synchronizing'); return false; }
+    const committed = entries.filter(entry => !entry.id.startsWith('live:'));
+    if (!this.options.apply(this.revision, committed, batch.sequence)) {
+      this.options.onState('incomplete', [...this.tail.values()], this.capabilities);
+      this.stop();
+      return false;
+    }
+    for (const id of batch.remove) this.tail.delete(id);
+    for (const entry of entries) if (entry.id.startsWith('live:')) this.tail.set(entry.id, entry);
+    if (!this.fitTail()) {
+      this.resynchronize('incomplete');
+      return false;
+    }
+    this.sequence = batch.sequence;
+    this.publish(batch.state);
+    return true;
   }
 
   private fitTail(): boolean {

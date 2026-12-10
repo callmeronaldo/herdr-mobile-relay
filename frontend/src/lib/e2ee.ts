@@ -1,3 +1,4 @@
+import { decodeConversationGzip, supportsConversationGzip } from './conversation-gzip';
 import { base64UrlDecode, base64UrlEncode, type Base64UrlBytes } from './base64url';
 import {
   isAuthenticationIdentifier,
@@ -129,7 +130,7 @@ export class E2EESession {
       tagLength: 128,
     }, this.receiveKey, ciphertext);
     this.receiveSequence += 1;
-    return decoder.decode(plaintext);
+    return decoder.decode(await decodeConversationGzip(new Uint8Array(plaintext)));
   }
 }
 
@@ -285,6 +286,7 @@ export async function createE2EEClientHandshake(
       const finish = await session.encrypt(JSON.stringify({
         type: 'e2ee_client_finish',
         version: E2EE_VERSION,
+        ...(supportsConversationGzip() ? { gzip: true } : {}),
       }));
       let finishCompleted = false;
       return {

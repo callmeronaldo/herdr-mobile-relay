@@ -169,6 +169,7 @@ type e2eeServerHello struct {
 type e2eeClientFinish struct {
 	Type    string `json:"type"`
 	Version int    `json:"version"`
+	Gzip    bool   `json:"gzip,omitempty"`
 }
 
 type e2eeServerFinish struct {
@@ -193,6 +194,7 @@ type e2eeSession struct {
 	send             cipher.AEAD
 	receive          cipher.AEAD
 	codec            FrameCodec
+	gzip             bool
 	sendDirection    string
 	receiveDirection string
 	sendSequence     uint64
@@ -342,6 +344,10 @@ func performServerE2EEHandshake(parent context.Context, conn FrameConn, resolver
 	if err := conn.WriteFrame(ctx, encryptedFinish); err != nil {
 		return nil, AuthenticatedIdentity{}, fmt.Errorf("write server finish: %w", err)
 	}
+	var clientFinish e2eeClientFinish
+	// The finish was already authenticated and validated above.
+	_ = json.Unmarshal(plaintextFinish, &clientFinish)
+	session.gzip = clientFinish.Gzip
 	return session, authResult.Identity, nil
 }
 
