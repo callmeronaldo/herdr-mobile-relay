@@ -1,4 +1,4 @@
-import { E2EE_SUBPROTOCOL, type E2EEWireFrame } from '../e2ee';
+import { E2EE_BINARY_SUBPROTOCOL, E2EE_SUBPROTOCOL, type E2EEWireFrame } from '../e2ee';
 import type { RelayConfig } from '../types';
 import { createEncryptedTransport, type TransportAuthentication } from './encrypted';
 import type {
@@ -15,10 +15,8 @@ import type {
 export const UNAUTHORIZED_CLOSE_CODE = 4401;
 
 /**
- * The original direct browser WebSocket path: the phone reaches the relay over
- * whatever URL the relay published (a Cloudflare tunnel, a LAN address). The
- * encrypted session rides the legacy JSON text envelope so relays that predate
- * the binary codec keep working unchanged.
+ * The direct browser WebSocket path prefers the binary E2EE subprotocol and
+ * falls back to the original JSON text envelope when the relay is older.
  */
 export function createWebSocketTransport(
   relay: RelayConfig,
@@ -62,12 +60,14 @@ function createWebSocketChannel(
   }
 
   return {
+    get codec() { return socket?.protocol === E2EE_BINARY_SUBPROTOCOL ? 'binary' : 'json'; },
     open(): void {
       if (closed || socket) return;
       try {
         socket = encrypted
-          ? new WebSocket(relay.url, E2EE_SUBPROTOCOL)
+          ? new WebSocket(relay.url, [E2EE_BINARY_SUBPROTOCOL, E2EE_SUBPROTOCOL])
           : new WebSocket(relay.url);
+        if (encrypted) socket.binaryType = 'arraybuffer';
       } catch {
         fail('Relay connection failed');
         return;
@@ -77,8 +77,8 @@ function createWebSocketChannel(
         // A relay that ignores the encrypted subprotocol would otherwise get a
         // plaintext hello, so refuse the socket before anything is sent.
         if (encrypted
-          && typeof socket?.protocol === 'string'
-          && socket.protocol !== E2EE_SUBPROTOCOL) {
+          && socket?.protocol !== E2EE_BINARY_SUBPROTOCOL
+          && socket?.protocol !== E2EE_SUBPROTOCOL) {
           fail('Encrypted transport required');
           return;
         }
@@ -87,7 +87,7 @@ function createWebSocketChannel(
       };
       socket.onmessage = (event) => {
         if (closed) return;
-        handlers.onFrame(String(event.data));
+        handlers.onFrame(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : String(event.data));
       };
       socket.onerror = () => {
         fail('Relay connection failed');
