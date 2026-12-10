@@ -34,7 +34,8 @@ beforeEach(() => {
   agent.generation! += 1;
   securityState.set({ locked: false } as never);
   relayStore.connections.set(new Map([[agent.relay_id, connection]] as never));
-  for (const method of ['readPane', 'watchPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  for (const method of ['readPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  vi.spyOn(relayStore, 'watchPane').mockReturnValue(false);
   vi.spyOn(relayStore, 'getConversationHistory').mockResolvedValue({ available: true, entries: [], hasMore: false, total: 0, reason: '' });
   vi.spyOn(relayStore, 'sendToAgent').mockResolvedValue(receipt);
   vi.spyOn(relayStore, 'answerQuestion').mockResolvedValue(receipt);

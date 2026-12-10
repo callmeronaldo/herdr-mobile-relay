@@ -24,6 +24,13 @@ export const paneActive = {
 export function pollPane(agent: Agent, { lines, forceRepeats = true }: { lines?: number; forceRepeats?: boolean } = {}): () => void {
   const target = { ...agent };
   relayStore.readPane(target, true, lines);
+  const registeredWatch = !forceRepeats;
+  if (registeredWatch && relayStore.watchPane(target, lines)) {
+    return () => relayStore.unwatchPane(target);
+  }
   const timer = setInterval(() => relayStore.readPane(target, forceRepeats, lines), PANE_POLL_MS);
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    if (registeredWatch) relayStore.unwatchPane(target);
+  };
 }

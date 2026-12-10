@@ -2212,8 +2212,8 @@ class RelayStore {
     this.panes.readPane(agent, force, lines);
   }
 
-  watchPane(agent: Agent): void {
-    this.panes.watchPane(agent);
+  watchPane(agent: Agent, lines?: number): boolean {
+    return this.panes.watchPane(agent, lines);
   }
 
   unwatchPane(agent: Agent): void {

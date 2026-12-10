@@ -5,6 +5,34 @@ import { captureClipboard, copiedText, distanceFromBottom, saveDeviceCredential 
 import { boot, closeSocket, commands, composerTarget, connectFedora, fedora, handshake, lastCommand, reply, server, setAutoCommands, setConversationFixture, socketCount, type ConversationFixture } from '../support/journey-relay';
 import editFixture from '../../../contracts/fixtures/conversation_edit_diff.json' with { type: 'json' };
 
+test('conversation view uses a 30-line realtime pane watch instead of repeated full reads', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('herdr_default_agent_view', 'conversation'));
+  await connectFedora(page, {
+    capabilities: ['conversation_history', 'pane_realtime_delta'],
+  });
+  await server(page, 0, {
+    type: 'agents',
+    agents: [{
+      ...composerTarget, status: 'working', project: 'Stream app', agent: 'pi', conversation_history_available: true,
+    }],
+  });
+  await page.getByRole('button', { name: 'Open Stream app on Fedora' }).click();
+  await expect(page.getByRole('heading', { name: 'Conversation', exact: true })).toBeVisible();
+
+  await expect.poll(async () => (await commands(page)).findLast(command => command.type === 'read_pane'))
+    .toMatchObject({ lines: 30, content_fingerprint: '' });
+  const initialRead = (await commands(page)).findLast(command => command.type === 'read_pane')!;
+  await server(page, 0, {
+    type: 'pane_content', request_id: initialRead.request_id, pane_id: 'w1:p1',
+    target: composerTarget, content: 'Pi is waiting for input', content_fingerprint: 'stream-pane-1',
+    format: 'ansi', no_echo: false,
+  });
+  await expect.poll(async () => (await commands(page)).findLast(command => command.type === 'watch_pane'))
+    .toMatchObject({ lines: 30, content_fingerprint: 'stream-pane-1' });
+  await page.waitForTimeout(2_200);
+  expect((await commands(page)).filter(command => command.type === 'read_pane')).toHaveLength(1);
+});
+
 test('reads and replies from native conversation history', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('herdr_default_agent_view', 'terminal');

@@ -76,7 +76,7 @@
     const refresh = async () => {
       try {
         const capability = await relayStore.loadPiPromptCapability(target);
-        if (!cancelled) { piCapability = capability; relayStore.readPane(target, true, 30); }
+        if (!cancelled) { piCapability = capability; relayStore.readPane(target, false, 30); }
       } catch { if (!cancelled) piCapability = null; }
     };
     void untrack(refresh);

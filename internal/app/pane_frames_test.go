@@ -38,11 +38,14 @@ func TestPreparePaneResponsePreservesHistoryForViewportOnlyRead(t *testing.T) {
 
 func TestUnchangedPaneResponseSuppressesTerminalContent(t *testing.T) {
 	response := map[string]any{
-		"request_id": "identified-read",
-		"type":       "pane_content",
-		"pane_id":    "w1:p1",
-		"content":    "unchanged output",
-		"format":     "ansi",
+		"request_id":     "identified-read",
+		"type":           "pane_content",
+		"pane_id":        "w1:p1",
+		"content":        "unchanged output",
+		"format":         "ansi",
+		"no_echo":        false,
+		"attention_kind": "none",
+		"interaction":    nil,
 		"target": protocol.TargetRef{
 			ServerSessionID: "primary",
 			PaneID:          "w1:p1",
@@ -69,6 +72,9 @@ func TestUnchangedPaneResponseSuppressesTerminalContent(t *testing.T) {
 	}
 	if _, included := unchanged["content"]; included {
 		t.Fatalf("unchanged response included terminal content: %#v", unchanged)
+	}
+	if unchanged["no_echo"] != false || unchanged["attention_kind"] != "none" {
+		t.Fatalf("unchanged response lost freshly evaluated metadata: %#v", unchanged)
 	}
 	if response["content_fingerprint"] != fingerprint {
 		t.Fatalf("full response fingerprint = %v, want %s", response["content_fingerprint"], fingerprint)

@@ -49,21 +49,27 @@ describe('pane_unchanged', () => {
     relayStore.readPane(agent);
     expect(frames(socket, 'read_pane')).toHaveLength(1);
 
-    socket.message({ type: 'pane_unchanged', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content_fingerprint: 'fp-1' });
-
-    expect(frames(socket, 'watch_pane')).toEqual([expect.objectContaining({ pane_id: 'w1:p1', content_fingerprint: 'fp-1' })]);
+    socket.message({ type: 'pane_content', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content: 'screen', content_fingerprint: 'fp-1' });
     relayStore.readPane(agent);
-    expect(frames(socket, 'read_pane')).toHaveLength(2);
+    expect(lastRead(socket).content_fingerprint).toBe('fp-1');
+    socket.message({ type: 'pane_unchanged', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content_fingerprint: 'fp-1', no_echo: false });
+
+    expect(frames(socket, 'watch_pane')).toHaveLength(2);
+    expect(frames(socket, 'watch_pane').at(-1)).toMatchObject({ pane_id: 'w1:p1', content_fingerprint: 'fp-1' });
+    relayStore.readPane(agent);
+    expect(frames(socket, 'read_pane')).toHaveLength(3);
   });
 
   it('completes the read of a listed pane nobody watches without starting a watch', () => {
     socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', server_session_id: 'primary', terminal_id: 'terminal-1', generation: 1, agent_session_id: 'session-1', agent: 'codex' }] });
     const listed = get(relayStore.agents)[0];
     relayStore.readPane(listed);
-    socket.message({ type: 'pane_unchanged', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content_fingerprint: 'fp-1' });
+    socket.message({ type: 'pane_content', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content: 'screen', content_fingerprint: 'fp-1' });
+    relayStore.readPane(listed);
+    socket.message({ type: 'pane_unchanged', request_id: lastRead(socket).request_id, pane_id: 'w1:p1', content_fingerprint: 'fp-1', no_echo: false });
     expect(frames(socket, 'watch_pane')).toHaveLength(0);
     relayStore.readPane(listed);
-    expect(frames(socket, 'read_pane')).toHaveLength(2);
+    expect(frames(socket, 'read_pane')).toHaveLength(3);
   });
 });
 
@@ -154,7 +160,7 @@ describe('disconnecting the relay', () => {
 
     const replacement = reconnect(agent.relay_id);
     relayStore.watchPane(agent);
-    replacement.message({ type: 'pane_unchanged', request_id: lastRead(replacement).request_id, pane_id: 'w1:p1', content_fingerprint: 'fp-2' });
+    replacement.message({ type: 'pane_content', request_id: lastRead(replacement).request_id, pane_id: 'w1:p1', content: 'two', content_fingerprint: 'fp-2' });
 
     expect(frames(replacement, 'watch_pane')).toEqual([expect.objectContaining({ pane_id: 'w1:p1', content_fingerprint: 'fp-2' })]);
   });

@@ -1912,6 +1912,70 @@ describe('relay command store', () => {
     setTerminalHistoryLines(1_000);
   });
 
+  it('reuses terminal fingerprints only for the matching line budget', () => {
+    const socket = connectRelay();
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'idle', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const first = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(first).toMatchObject({ lines: 30, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: first.request_id, pane_id: 'w1:p1', target,
+      content: 'short snapshot', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+
+    relayStore.readPane(agent, false, 30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+
+    relayStore.readPane(agent, true, 100);
+    const wider = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(wider).toMatchObject({ lines: 100, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: wider.request_id, pane_id: 'w1:p1', target,
+      content: 'long snapshot', content_fingerprint: 'fp-100', format: 'ansi', no_echo: false,
+    });
+
+    relayStore.readPane(agent, false, 100);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 100, content_fingerprint: 'fp-100' });
+    relayStore.readPane(agent, false, 30);
+    const narrow = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(narrow).toMatchObject({ lines: 30, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: narrow.request_id, pane_id: 'w1:p1', target,
+      content: 'short snapshot', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)?.content).toBe('short snapshot');
+    relayStore.readPane(agent, false, 30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+  });
+
+  it('starts the conversation pane watch with the same line budget as its initial read', () => {
+    const socket = connectRelay({ capabilities: ['pane_realtime_delta'] });
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'working', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const read = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(relayStore.watchPane(agent, 30)).toBe(true);
+    expect(socket.messages().some(message => message.type === 'watch_pane')).toBe(false);
+
+    socket.message({
+      type: 'pane_content', request_id: read.request_id, pane_id: 'w1:p1', target,
+      content: 'conversation context', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+    expect(socket.messages().findLast(message => message.type === 'watch_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+    relayStore.unwatchPane(agent);
+    expect(socket.messages().findLast(message => message.type === 'unwatch_pane'))
+      .toMatchObject({ pane_id: 'w1:p1' });
+  });
+
   it.each([100, 500, 1_000, 10_000] as const)('preserves %i-line history during repeated manual context refreshes', async lines => {
     vi.useFakeTimers();
     setTerminalHistoryLines(lines);
@@ -1937,6 +2001,43 @@ describe('relay command store', () => {
     }
     panel.unmount();
     expect(socket.sent.map(payload => JSON.parse(payload)).filter(message => message.type.startsWith('send_'))).toHaveLength(0);
+  });
+
+  it('refreshes pane observation metadata on an unchanged response', () => {
+    let now = 10;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const socket = connectRelay();
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'blocked', agent: 'pi', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const first = socket.messages().findLast(message => message.type === 'read_pane')!;
+    socket.message({
+      type: 'pane_content', request_id: first.request_id, pane_id: 'w1:p1', target,
+      content: 'Password:', content_fingerprint: 'secret-prompt', format: 'ansi',
+      no_echo: true, no_echo_prompt: 'Password:',
+    });
+    now = 20;
+    relayStore.readPane(agent, false, 30);
+    const unchangedRead = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(unchangedRead.content_fingerprint).toBe('secret-prompt');
+
+    now = 30;
+    socket.message({
+      type: 'pane_unchanged', request_id: unchangedRead.request_id, pane_id: 'w1:p1', target,
+      content_fingerprint: 'secret-prompt', format: 'ansi', no_echo: true,
+      no_echo_prompt: 'Password:', attention_kind: 'none',
+    });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)).toMatchObject({
+      readStartedAt: 20, receivedAt: 30, noEcho: true, noEchoPrompt: 'Password:',
+    });
+    now = 40;
+    relayStore.readPane(agent, false, 30);
+    const legacyRead = socket.messages().findLast(message => message.type === 'read_pane')!;
+    socket.message({ type: 'pane_unchanged', request_id: legacyRead.request_id, pane_id: 'w1:p1', target, content_fingerprint: 'secret-prompt' });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)?.receivedAt).toBe(30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane')).toMatchObject({ lines: 30, content_fingerprint: '' });
   });
 
   it('correlates inspection freshness with read issuance, not a delayed response arrival', () => {
