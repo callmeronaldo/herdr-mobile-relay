@@ -5,6 +5,30 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Chat-first mobile view with a workspace session drawer, on-demand tool details, incremental Markdown rendering and per-block code copying.
+- C and C++ code highlighting in conversation and file previews.
+
+### Changed
+
+- Stream conversation updates over one foreground subscription instead of waiting for a new request after each batch.
+- Compress large conversation responses before encryption when the phone supports Gzip.
+- Send only appended provisional Pi reply text to clients that opt in after a full conversation batch, reducing repeated text over slow connections.
+- Transfer large Pi tool results, parameters and edit diffs only when their tool card is expanded, leaving more bandwidth for the conversation.
+- Reuse terminal fingerprints and live pane deltas in Conversation, avoiding repeated transfer of unchanged terminal snapshots.
+- Compress large read-only terminal, workspace and activity responses before end-to-end encryption when Gzip reduces their size.
+- Negotiate binary end-to-end encrypted WebSocket frames when supported, retaining JSON framing for older clients and relays.
+- Load Settings on demand to reduce initial mobile app download size.
+- Refine Chat-first spacing, compact tool activity and message actions, and wrap ordinary table cells to improve mobile reading without hiding tool details.
+- Distinguish assistant turns with an agent label, show tool names and states in collapsed activity rows, and give the mobile chat composer a full-width text field above its controls.
+
+### Fixed
+
+- Terminal snapshots use a fingerprint only for the content and line budget currently held by the phone; switching budgets requests a fresh snapshot.
+- Refresh terminal input metadata only from a fresh observation, including when older relays return an unchanged snapshot without metadata.
+- Select the Mandarin voice supported by the original eSpeak engine.
+
 ## [0.29.2] - 2026-12-07
 
 ### Fixed
