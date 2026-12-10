@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	Version                       = 3
-	EncryptedWebSocketSubprotocol = "herdr-e2ee-v2"
-	HybridTransportCapability     = "herdr-hybrid-v2"
-	PrimaryServerSessionID        = "primary"
+	Version                             = 3
+	EncryptedWebSocketSubprotocol       = "herdr-e2ee-v2"
+	EncryptedWebSocketBinarySubprotocol = "herdr-e2ee-v2-binary"
+	HybridTransportCapability           = "herdr-hybrid-v2"
+	PrimaryServerSessionID              = "primary"
 )
 
 type TargetRef struct {

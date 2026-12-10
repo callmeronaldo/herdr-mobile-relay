@@ -149,7 +149,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		CompressionThreshold: 512,
 	}
 	if h.cfg.Token != "" {
-		options.Subprotocols = []string{e2eeSubprotocol}
+		options.Subprotocols = []string{e2eeBinarySubprotocol, e2eeSubprotocol}
 		options.CompressionMode = websocket.CompressionDisabled
 	}
 	conn, err := websocket.Accept(w, r, options)
@@ -158,7 +158,11 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(wsMaxReadBytes)
-	h.Serve(r.Context(), newWebSocketConn(conn, h.cfg.Token != ""))
+	codec := CodecJSON
+	if h.cfg.Token != "" && conn.Subprotocol() == e2eeBinarySubprotocol {
+		codec = CodecBinary
+	}
+	h.Serve(r.Context(), newWebSocketConn(conn, h.cfg.Token != "", codec))
 }
 
 // Serve runs one logical connection for its whole lifetime: encrypted
@@ -353,7 +357,7 @@ func (h *Hub) writePump(client *ClientConn) {
 		data := item.data
 		if client.secure != nil {
 			var err error
-			data, err = client.secure.seal(compressConversationPayload(data, client.secure.gzip))
+			data, err = client.secure.seal(compressReadPayload(data, client.secure.gzip))
 			if err != nil {
 				client.logger.Debug("encrypt failed, evicting", "error", err)
 				h.removeClient(client)

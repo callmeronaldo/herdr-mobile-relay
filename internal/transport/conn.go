@@ -65,15 +65,20 @@ type FrameConn interface {
 	TransportName() string
 }
 
-// webSocketConn adapts coder/websocket to FrameConn. Encrypted connections
-// require text frames, preserving the pre-existing wire contract with the PWA.
+// webSocketConn adapts coder/websocket to FrameConn. Binary E2EE keeps the
+// JSON handshake as text and sends authenticated data frames as binary.
 type webSocketConn struct {
 	conn        *websocket.Conn
 	requireText bool
+	codec       FrameCodec
 }
 
-func newWebSocketConn(conn *websocket.Conn, requireText bool) *webSocketConn {
-	return &webSocketConn{conn: conn, requireText: requireText}
+func newWebSocketConn(conn *websocket.Conn, requireText bool, codecs ...FrameCodec) *webSocketConn {
+	codec := CodecJSON
+	if len(codecs) > 0 {
+		codec = codecs[0]
+	}
+	return &webSocketConn{conn: conn, requireText: requireText, codec: codec}
 }
 
 func (c *webSocketConn) ReadFrame(ctx context.Context) ([]byte, error) {
@@ -84,14 +89,21 @@ func (c *webSocketConn) ReadFrame(ctx context.Context) ([]byte, error) {
 		}
 		return nil, err
 	}
-	if c.requireText && messageType != websocket.MessageText {
+	if c.requireText && c.codec == CodecJSON && messageType != websocket.MessageText {
 		return nil, errors.New("encrypted websocket frames must be text")
+	}
+	if c.codec == CodecBinary && messageType != websocket.MessageText && messageType != websocket.MessageBinary {
+		return nil, errors.New("unsupported encrypted websocket frame type")
 	}
 	return data, nil
 }
 
 func (c *webSocketConn) WriteFrame(ctx context.Context, frame []byte) error {
-	return c.conn.Write(ctx, websocket.MessageText, frame)
+	messageType := websocket.MessageText
+	if c.codec == CodecBinary && isBinaryE2EEFrame(frame) {
+		messageType = websocket.MessageBinary
+	}
+	return c.conn.Write(ctx, messageType, frame)
 }
 
 func (c *webSocketConn) Close(status CloseStatus, reason string) {
@@ -118,7 +130,7 @@ func (c *webSocketConn) Close(status CloseStatus, reason string) {
 
 func (c *webSocketConn) CloseNow() { c.conn.CloseNow() }
 
-func (c *webSocketConn) Codec() FrameCodec { return CodecJSON }
+func (c *webSocketConn) Codec() FrameCodec { return c.codec }
 
 func (c *webSocketConn) TransportName() string { return TransportWebSocket }
 

@@ -12,6 +12,7 @@ import {
 import { isRecord } from './record';
 
 export const E2EE_SUBPROTOCOL = 'herdr-e2ee-v2';
+export const E2EE_BINARY_SUBPROTOCOL = 'herdr-e2ee-v2-binary';
 
 const E2EE_VERSION = 2;
 const NONCE_BYTES = 32;

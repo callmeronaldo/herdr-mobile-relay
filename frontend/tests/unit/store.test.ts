@@ -666,7 +666,7 @@ describe('relay command store', () => {
     });
     const socket = MockWebSocket.instances.at(-1)!;
     expect(socket.url).toBe('wss://fedora.example/ws?region=test');
-    expect(socket.protocols).toBe('herdr-e2ee-v2');
+    expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
     socket.open();
     await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
     const hello = JSON.parse(socket.sent[0]);
@@ -699,7 +699,7 @@ describe('relay command store', () => {
       expiresAt: Date.now() + 60_000,
     });
     relayStore.addRelay(relay);
-    expect(MockWebSocket.instances.at(-1)?.protocols).toBe('herdr-e2ee-v2');
+    expect(MockWebSocket.instances.at(-1)?.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
   });
 
   it('persists an iOS invitation only after the standalone app opens', () => {
@@ -773,7 +773,7 @@ describe('relay command store', () => {
         kind: 'invitation', id: 'invitation-browser01', secret: 'A'.repeat(43),
       });
       expect(MockWebSocket.instances).toHaveLength(1);
-      expect(MockWebSocket.instances[0].protocols).toBe('herdr-e2ee-v2');
+      expect(MockWebSocket.instances[0].protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
       expect(get(relayStore.connections).get(relayId)?.pairingDeferred).toBe(false);
       expect(replace).toHaveBeenCalledWith({ retained: true }, '', '/pair?source=test');
       expect(location.hash).toBe('');
@@ -790,7 +790,7 @@ describe('relay command store', () => {
       expect(relayStore.pairDeferredRelay(relayId)).toBe(true);
       expect(MockWebSocket.instances).toHaveLength(1);
       const socket = MockWebSocket.instances[0];
-      expect(socket.protocols).toBe('herdr-e2ee-v2');
+      expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
       socket.open();
       await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
       expect(JSON.parse(socket.sent[0])).toMatchObject({ auth_kind: 'invitation', auth_id: 'bootstrap' });
@@ -1040,7 +1040,7 @@ describe('relay command store', () => {
 
     expect(store.get(relayId)).toMatchObject({ kind: 'invitation', id: 'invitation-cold01', version: 1 });
     expect(MockWebSocket.instances).toHaveLength(1);
-    expect(MockWebSocket.instances[0].protocols).toBe('herdr-e2ee-v2');
+    expect(MockWebSocket.instances[0].protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
   });
 
   it.each([false, true])('imports a scanned link without touching the address (invitation: %s)', (invitation) => {
@@ -3092,7 +3092,7 @@ describe('relay command store', () => {
     const before = localStorage.getItem('herdr_device_auth_v1');
     relayStore.addRelay(relay);
     const socket = MockWebSocket.instances[0];
-    expect(socket.protocols).toBe('herdr-e2ee-v2');
+    expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
     if (opened) {
       socket.open();
       await vi.waitFor(() => expect(socket.sent).toHaveLength(1));

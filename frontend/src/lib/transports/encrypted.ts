@@ -173,7 +173,7 @@ export function createEncryptedTransport(options: EncryptedTransportOptions): Re
           handshakeTimer = setTimeout(() => {
             finish({ reason: 'Relay handshake timed out' });
           }, E2EE_HANDSHAKE_TIMEOUT_MS);
-          void createE2EEClientHandshake(presentedAuthentication, undefined, codec).then((created) => {
+          void createE2EEClientHandshake(presentedAuthentication, undefined, channel?.codec ?? codec).then((created) => {
             if (finished) return;
             handshake = created;
             channel?.sendFrame(JSON.stringify(created.hello));

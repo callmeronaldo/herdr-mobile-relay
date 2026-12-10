@@ -24,7 +24,11 @@ func TestEncryptedUpgradeRequiresSubprotocol(t *testing.T) {
 	}
 	req.Header.Set("Sec-WebSocket-Protocol", "chat, "+e2eeSubprotocol)
 	if !webSocketUpgradeAllowed(cfg, req) {
-		t.Error("expected encrypted subprotocol to pass")
+		t.Error("expected legacy encrypted subprotocol to pass")
+	}
+	req.Header.Set("Sec-WebSocket-Protocol", "chat, "+e2eeBinarySubprotocol)
+	if !webSocketUpgradeAllowed(cfg, req) {
+		t.Error("expected binary encrypted subprotocol to pass")
 	}
 }
 

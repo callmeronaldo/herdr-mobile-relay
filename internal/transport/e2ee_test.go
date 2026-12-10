@@ -461,6 +461,88 @@ func TestEncryptedHubAuthenticatesBeforeRegistrationAndProtectsMessages(t *testi
 	}
 }
 
+func TestEncryptedHubBinaryWebSocketFrames(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	hub := NewHub(&config.Config{Token: token}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	hub.SetE2EEAuthResolver(fixedE2EEAuthResolver{secret: []byte(token)})
+	connected := make(chan struct{}, 1)
+	received := make(chan protocol.Inbound, 1)
+	hub.SetOnConnect(func(client *ClientConn) {
+		connected <- struct{}{}
+		hub.Send(client, map[string]any{"type": "pane_content", "content": "binary private output"})
+	})
+	hub.SetHandler(func(_ *ClientConn, message protocol.Inbound, admitted func()) {
+		admitted()
+		received <- message
+	})
+
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("local sockets unavailable: %v", err)
+	}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(hub.HandleWebSocket))
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, response, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		Subprotocols: []string{e2eeBinarySubprotocol, e2eeSubprotocol},
+	})
+	if err != nil {
+		t.Fatalf("dial binary encrypted websocket: %v", err)
+	}
+	defer conn.CloseNow()
+	if response == nil || response.Header.Get("Sec-WebSocket-Protocol") != e2eeBinarySubprotocol {
+		t.Fatalf("negotiated subprotocol = %q, want %q", response.Header.Get("Sec-WebSocket-Protocol"), e2eeBinarySubprotocol)
+	}
+
+	clientConn := newWebSocketConn(conn, true, CodecBinary)
+	clientSession, _, _ := testClientFrameE2EEHandshake(t, ctx, clientConn, token, func() {})
+	select {
+	case <-connected:
+	case <-ctx.Done():
+		t.Fatal("binary client was not registered after encrypted handshake")
+	}
+
+	messageType, encryptedSnapshot, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if messageType != websocket.MessageBinary {
+		t.Fatalf("snapshot message type = %v, want binary", messageType)
+	}
+	snapshot, err := clientSession.open(encryptedSnapshot)
+	if err != nil || !bytes.Contains(snapshot, []byte("binary private output")) {
+		t.Fatalf("decrypted binary snapshot = %q, err = %v", snapshot, err)
+	}
+
+	command, err := clientSession.seal([]byte(`{"type":"refresh_agents"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Write(ctx, websocket.MessageBinary, command); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case message := <-received:
+		if message.Type != "refresh_agents" {
+			t.Fatalf("received type = %v", message.Type)
+		}
+	case <-ctx.Done():
+		t.Fatal("relay did not receive binary encrypted client message")
+	}
+
+	conn.CloseNow()
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer shutdownCancel()
+	if err := hub.Shutdown(shutdownCtx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEncryptedHubRejectsHTTPCredentials(t *testing.T) {
 	hub := NewHub(&config.Config{Token: "secret"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest("GET", "/ws?token=secret", nil)
