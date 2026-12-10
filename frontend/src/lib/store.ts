@@ -2166,8 +2166,8 @@ class RelayStore {
     return normalizeConversationPage(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 
-  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string): Promise<import('./types').ConversationBatch> {
-    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId }, 15_000, signal);
+  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta = false): Promise<import('./types').ConversationBatch> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}) }, 15_000, signal);
     return normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 

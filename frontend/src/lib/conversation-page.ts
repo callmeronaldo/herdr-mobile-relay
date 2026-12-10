@@ -68,7 +68,18 @@ export function normalizeConversationBatch(value: unknown, editDiffs = false): i
     invalidBrowse();
   }
   const page = normalizeConversationPage({ available: true, has_more: false, entries: entries || [], state: 'ready', mode: 'recent', source_revision: raw.source_revision }, editDiffs);
-  return { subscriptionId: browseString(raw.subscription_id, 128, true), kind: raw.kind, sourceRevision: page.sourceRevision || '', sequence: browseCount(raw.sequence), entries: page.entries, remove: raw.remove.map((id: unknown) => browseString(id, 256, true)), state: browseString(raw.state, 32), capabilities: conversationCapabilities(raw.capabilities) };
+  const textPatches = raw.text_patches == null ? undefined : (() => {
+    if (raw.kind !== 'batch' || !Array.isArray(raw.text_patches) || raw.text_patches.length > 16) invalidBrowse();
+    return raw.text_patches.map((value: unknown) => {
+      const patch = browseRecord(value, true)!;
+      const id = browseString(patch.id, 256, true);
+      const baseBytes = patch.base_bytes;
+      const append = browseString(patch.append, 65536, true);
+      if (!id.startsWith('live:') || !Number.isSafeInteger(baseBytes) || baseBytes < 256 || baseBytes + encoder.encode(append).length > 65536) invalidBrowse();
+      return { id, baseBytes, append };
+    });
+  })();
+  return { ...(textPatches ? { textPatches } : {}), subscriptionId: browseString(raw.subscription_id, 128, true), kind: raw.kind, sourceRevision: page.sourceRevision || '', sequence: browseCount(raw.sequence), entries: page.entries, remove: raw.remove.map((id: unknown) => browseString(id, 256, true)), state: browseString(raw.state, 32), capabilities: conversationCapabilities(raw.capabilities) };
 }
 
 function invalidBrowse(): never {

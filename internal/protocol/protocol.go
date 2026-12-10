@@ -212,6 +212,7 @@ type Inbound struct {
 	SubscriptionID       string          `json:"subscription_id,omitempty"`
 	Observe              bool            `json:"observe,omitempty"`
 	After                uint64          `json:"after,omitempty"`
+	TextDelta            bool            `json:"text_delta,omitempty"`
 	SourceRevision       string          `json:"source_revision,omitempty"`
 	Retry                bool            `json:"retry,omitempty"`
 	Limit                int             `json:"limit,omitempty"`

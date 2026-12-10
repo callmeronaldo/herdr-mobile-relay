@@ -9,7 +9,7 @@ const page: ConversationPage = { available: true, reason: '', entries: [], hasMo
 const entry = (id: string, text = id) => ({ id, role: 'assistant' as const, timestamp: '', text });
 function harness() {
   let receive: (batch: ConversationBatch) => void = () => {};
-  const request = vi.fn((_agent: Agent, _revision: string, _after: number, signal: AbortSignal) => new Promise<ConversationBatch>((resolve, reject) => {
+  const request = vi.fn((_agent: Agent, _revision: string, _after: number, signal: AbortSignal, _subscription: string, _textDelta: boolean) => new Promise<ConversationBatch>((resolve, reject) => {
     receive = resolve;
     signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
   }));
@@ -42,6 +42,20 @@ describe('conversation live reducer', () => {
     await h.batch({ sequence: 2, entries: [entry('pi:final', 'same')], remove: ['live:1'], state: 'ready' });
     expect(h.apply).toHaveBeenLastCalledWith('source:1', [entry('pi:final', 'same')], 2);
     expect(h.onState.mock.calls.at(-1)?.[1]).toEqual([]);
+    h.reader.stop();
+  });
+
+  it('negotiates suffix patches only after a full batch and resumes from a full batch', async () => {
+    const h = harness();
+    h.reader.observe(agent, page);
+    expect(h.request.mock.calls.at(-1)?.[5]).toBe(false);
+    const text = '中文🙂'.repeat(80);
+    await h.batch({ entries: [entry('live:a', text)] });
+    expect(h.request.mock.calls.at(-1)?.[5]).toBe(true);
+    await h.batch({ sequence: 2, textPatches: [{ id: 'live:a', baseBytes: new TextEncoder().encode(text).length, append: 'next' }] });
+    expect(h.onState.mock.calls.at(-1)?.[1]).toEqual([entry('live:a', text + 'next')]);
+    h.reader.observe(agent, { ...page, subscriptionId: 'sub-new' });
+    expect(h.request.mock.calls.at(-1)?.[5]).toBe(false);
     h.reader.stop();
   });
 
