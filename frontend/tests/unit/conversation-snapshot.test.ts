@@ -126,7 +126,7 @@ it('keeps a warm preview until the synchronous initial callback and fresh live o
   expect(screen.queryByText('Saved history is shown while current messages are checked.')).not.toBeInTheDocument();
   expect(screen.getByText('Provisional answer')).toBeVisible();
   expect(updates).toHaveBeenCalledOnce();
-  expect(updates).toHaveBeenCalledWith(agent, 'source:1', 0, expect.any(AbortSignal), 'sub-1');
+  expect(updates).toHaveBeenCalledWith(agent, 'source:1', 0, expect.any(AbortSignal), 'sub-1', false);
   await waitFor(() => expect(screen.getByRole('region', { name: 'Conversation with Snapshot fixture' })).toHaveAttribute('aria-busy', 'false'));
 });
 
@@ -244,7 +244,7 @@ it.each(['hidden', 'locked'] as const)('rejects in-flight initial history after 
     resumedHead.resolve(page('current-sub', 'Current target result'));
     expect(await screen.findByText('Current target result')).toBeVisible();
     expect(onInitialPage).toHaveBeenCalledOnce();
-    expect(updates).toHaveBeenCalledExactlyOnceWith(next, 'source:1', 0, expect.any(AbortSignal), 'current-sub');
+    expect(updates).toHaveBeenCalledExactlyOnceWith(next, 'source:1', 0, expect.any(AbortSignal), 'current-sub', false);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(history).toHaveBeenCalledTimes(3);
     expect(updates).toHaveBeenCalledOnce();
@@ -279,7 +279,7 @@ it.each(['hidden', 'locked'] as const)('stops in-flight older history and live w
   try {
     expect(await screen.findByText('Recorded head')).toBeVisible();
     expect(screen.getByText('Initial provisional')).toBeVisible();
-    expect(updates).toHaveBeenCalledExactlyOnceWith(agent, 'source:1', 0, expect.any(AbortSignal), 'initial-sub');
+    expect(updates).toHaveBeenCalledExactlyOnceWith(agent, 'source:1', 0, expect.any(AbortSignal), 'initial-sub', false);
     const oldLiveSignal = updates.mock.calls[0][3];
     await fireEvent.click(screen.getByRole('button', { name: 'Load older turns' }));
     expect(history).toHaveBeenCalledTimes(2);
@@ -317,7 +317,7 @@ it.each(['hidden', 'locked'] as const)('stops in-flight older history and live w
     expect(history.mock.calls[2][1]).not.toHaveProperty('cursor');
     expect(history.mock.calls[2][1]!.signal!.aborted).toBe(false);
     expect(updates).toHaveBeenCalledTimes(2);
-    expect(updates.mock.calls[1]).toEqual([agent, 'source:1', 0, expect.any(AbortSignal), 'initial-sub']);
+    expect(updates.mock.calls[1]).toEqual([agent, 'source:1', 0, expect.any(AbortSignal), 'initial-sub', false]);
     const resumedLiveSignal = updates.mock.calls[1][3];
     expect(resumedLiveSignal).not.toBe(oldLiveSignal);
     expect(resumedLiveSignal.aborted).toBe(false);
@@ -327,7 +327,7 @@ it.each(['hidden', 'locked'] as const)('stops in-flight older history and live w
     expect(await screen.findByText('Fresh provisional')).toBeVisible();
     expect(resumedLiveSignal.aborted).toBe(true);
     expect(updates).toHaveBeenCalledTimes(3);
-    expect(updates.mock.calls[2]).toEqual([agent, 'source:1', 0, expect.any(AbortSignal), 'fresh-sub']);
+    expect(updates.mock.calls[2]).toEqual([agent, 'source:1', 0, expect.any(AbortSignal), 'fresh-sub', false]);
     const freshSignal = updates.mock.calls[2][3];
     expect(freshSignal.aborted).toBe(false);
     resumedLive.resolve(batch('initial-sub', 'Late resumed live'));
@@ -341,7 +341,7 @@ it.each(['hidden', 'locked'] as const)('stops in-flight older history and live w
     expect(await screen.findByText('Current committed')).toBeVisible();
     expect(screen.getByText('Current committed provisional')).toBeVisible();
     expect(updates).toHaveBeenCalledTimes(4);
-    expect(updates.mock.calls[3]).toEqual([agent, 'source:1', 1, freshSignal, 'fresh-sub']);
+    expect(updates.mock.calls[3]).toEqual([agent, 'source:1', 1, freshSignal, 'fresh-sub', true]);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(history).toHaveBeenCalledTimes(3);
     expect(updates).toHaveBeenCalledTimes(4);

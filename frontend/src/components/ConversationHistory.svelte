@@ -207,7 +207,7 @@
     mode = savedMode === 'conversation' || savedMode === 'activity' ? savedMode : 'chat';
     mounted = true;
     liveReader = new ConversationLiveReader({
-      request: (target, revision, after, signal, subscription) => relayStore.getConversationUpdates(target, revision, after, signal, subscription),
+      request: (target, revision, after, signal, subscription, textDelta) => relayStore.getConversationUpdates(target, revision, after, signal, subscription, textDelta),
       unsubscribe: (target, subscription) => relayStore.stopConversationUpdates(target, subscription),
       apply: (revision, incoming, sequence) => historyController?.applyLiveEntries(revision, incoming, sequence) === true,
       reset: () => historyController?.returnToLatest(),

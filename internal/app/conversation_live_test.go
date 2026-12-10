@@ -357,3 +357,39 @@ func newTestBrowser(t *testing.T, reader *conversation.Reader, options conversat
 	t.Cleanup(func() { _ = browser.Close() })
 	return browser
 }
+
+func TestConversationTextPatchesKeepSharedJournalAndCommittedEntries(t *testing.T) {
+	base := conversation.Entry{ID: "live:a", Role: "assistant", Text: strings.Repeat("中文", 100)}
+	grown := base
+	grown.Text += "next"
+	tool := conversation.Entry{ID: "live:tool", Role: "assistant", Text: base.Text, Tools: []conversation.ToolActivity{{Name: "bash", Output: "first"}}}
+	changedTool := tool
+	changedTool.Text += "next"
+	committed := conversation.Entry{ID: "pi:final", Role: "assistant", Text: grown.Text}
+	previous := conversationBatch{Kind: "batch", SourceRevision: "r", Sequence: 1, Entries: []conversation.Entry{base, tool}}
+	next := conversationBatch{Kind: "batch", SourceRevision: "r", Sequence: 2, Entries: []conversation.Entry{grown, changedTool, committed}, Capabilities: &conversation.SourceCapabilities{Source: "pi_events"}}
+	patched := next.withTextPatches(previous)
+	if len(patched.TextPatches) != 1 || patched.TextPatches[0].Append != "next" || len(patched.Entries) != 2 || patched.Entries[0].ID != tool.ID || patched.Entries[1].ID != committed.ID || len(next.Entries) != 3 || next.Entries[0].Text != grown.Text || len(next.TextPatches) != 0 {
+		t.Fatalf("unexpected projection: %+v", patched)
+	}
+	for _, mutate := range []func(*conversationBatch){
+		func(b *conversationBatch) { b.Sequence++ },
+		func(b *conversationBatch) { b.SourceRevision = "replacement" },
+		func(b *conversationBatch) { b.Kind = "reset" },
+		func(b *conversationBatch) {
+			b.Capabilities = &conversation.SourceCapabilities{Source: "recorded_history"}
+		},
+	} {
+		variant := next
+		mutate(&variant)
+		if len(variant.withTextPatches(previous).TextPatches) != 0 {
+			t.Fatal("nonconsecutive or unrelated batches cannot be patched")
+		}
+	}
+	changed := grown
+	changed.Truncated = true
+	next.Entries = []conversation.Entry{changed}
+	if len(next.withTextPatches(previous).TextPatches) != 0 {
+		t.Fatal("metadata changes require a full entry")
+	}
+}

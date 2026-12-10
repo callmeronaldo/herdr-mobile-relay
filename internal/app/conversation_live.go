@@ -35,11 +35,37 @@ type conversationBatch struct {
 	Remove         []string                         `json:"remove"`
 	State          string                           `json:"state"`
 	Capabilities   *conversation.SourceCapabilities `json:"capabilities"`
+	TextPatches    []conversationTextPatch          `json:"text_patches,omitempty"`
 	recordedEdits  map[string]bool
 }
 
 func (batch conversationBatch) withEditDiffs(agent string) conversationBatch {
 	conversation.AddEditDiffs(agent, batch, conversationFeedBytes, &batch.Entries)
+	return batch
+}
+
+// Only pure provisional assistant text can use suffix patches. Full journal
+// entries, committed messages, tool results and changed metadata are untouched.
+func (batch conversationBatch) withTextPatches(previous conversationBatch) conversationBatch {
+	if batch.Kind != "batch" || previous.Kind != "batch" || batch.SourceRevision != previous.SourceRevision || batch.Sequence != previous.Sequence+1 || batch.Capabilities == nil || batch.Capabilities.Source != "pi_events" {
+		return batch
+	}
+	old := make(map[string]conversation.Entry, len(previous.Entries))
+	for _, entry := range previous.Entries {
+		old[entry.ID] = entry
+	}
+	entries := make([]conversation.Entry, 0, len(batch.Entries))
+	for _, entry := range batch.Entries {
+		base, ok := old[entry.ID]
+		if ok && entry.Role == "assistant" && base.Role == entry.Role && len(entry.Tools) == 0 && len(base.Tools) == 0 && entry.Kind == base.Kind && entry.Timestamp == base.Timestamp && entry.Truncated == base.Truncated {
+			if patch, ok := appendConversationText(entry.ID, base.Text, entry.Text); ok {
+				batch.TextPatches = append(batch.TextPatches, patch)
+				continue
+			}
+		}
+		entries = append(entries, entry)
+	}
+	batch.Entries = entries
 	return batch
 }
 
@@ -524,10 +550,14 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 	for {
 		feed.mu.Lock()
 		batch := conversationBatch{Kind: "heartbeat", SourceRevision: feed.revision, Sequence: feed.sequence, Entries: []conversation.Entry{}, Remove: []string{}, Capabilities: feed.capabilities}
+		var previous conversationBatch
 		if inbound.SourceRevision != feed.revision || len(feed.batches) > 0 && inbound.After+1 < feed.batches[0].Sequence {
 			batch.Kind = "reset"
 		} else {
 			for _, item := range feed.batches {
+				if item.Sequence == inbound.After {
+					previous = item
+				}
 				if item.Sequence > inbound.After {
 					batch = item
 					break
@@ -568,6 +598,9 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 			}
 			batch.SubscriptionID = inbound.SubscriptionID
 			batch = batch.withEditDiffs(feed.agent.Agent)
+			if inbound.TextDelta {
+				batch = batch.withTextPatches(previous)
+			}
 			if !s.conversationCurrent(feed) || s.authorizeDeviceAction(client, protocol.ActionMetadata{Operation: action, Class: protocol.ActionReadOnly}, "") != nil {
 				reply.fail("Conversation source disconnected")
 				return
