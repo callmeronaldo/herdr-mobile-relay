@@ -5,6 +5,8 @@
   import ActivityDetail from '$components/ActivityDetail.svelte';
   import { agentDisplayName } from '$components/AgentLogo.svelte';
   import AgentList from '$components/AgentList.svelte';
+  import ChatDrawer from '$components/chat/ChatDrawer.svelte';
+  import ChatSessions from '$components/chat/ChatSessions.svelte';
   import AgentRail from '$components/AgentRail.svelte';
   import GlobalJump from '$components/GlobalJump.svelte';
   import LockScreen from '$components/LockScreen.svelte';
@@ -31,7 +33,7 @@
     hostLabel,
   } from '$lib/agents';
   import { APP_ASSET_VERSION, APP_BUILD_ID } from '$lib/config';
-  import { initializePreferences } from '$lib/preferences';
+  import { hiddenServers, initializePreferences } from '$lib/preferences';
   import { initializeSpeech, stopSpeech } from '$lib/speech';
   import { initializePush } from '$lib/push';
   import { createPushOpenRouter } from '$lib/push-open';
@@ -73,6 +75,11 @@
   const responding = relayStore.responding;
 
   let manageOpen = $state(false);
+  let drawerOpen = $state(false);
+  let drawerTrigger = $state<HTMLButtonElement>();
+  let detailedHome = $state(false);
+  const visibleAgents = $derived($agents.filter(agent => $relays.length < 2 || !$hiddenServers.includes(agent.relay_id)));
+  const visibleWorkspaces = $derived($workspaces.filter(workspace => $relays.length < 2 || !$hiddenServers.includes(workspace.relay_id)));
   let terminalView = $state<TerminalView>();
   let historyView = $state<ReturnType<NonNullable<typeof conversationHistoryComponent>>>();
   let moreOpen = $state(false);
@@ -166,8 +173,10 @@
   const nextBlocked = $derived($currentView.view === 'terminal' && activeAgent ? terminalView?.nextBlocked() : undefined);
   const settingsInMore = $derived(!home && $currentView.view !== 'settings');
   const moreLabel = $derived(`More${nextBlocked ? ': Next blocked' : ''}${settingsInMore && updateNotice ? `; ${settingsLabel}` : ''}`);
-  const historyModes = ['conversation', 'activity'] as const;
+  const historyModes = ['chat', 'conversation', 'activity'] as const;
   const historyTools = $derived($currentView.view === 'history' ? historyView?.getTools() : undefined);
+  const chatHome = $derived(home && !detailedHome && visibleAgents.length > 0 && !inventoryUnavailable);
+  const chatChrome = $derived(chatHome || ($currentView.view === 'history' && (!historyTools || historyTools.mode === 'chat')));
   const headerTitle = $derived.by(() => {
     if ($currentView.view === 'settings') return 'Settings';
     if ($currentView.view === 'push' || $currentView.view === 'push_unavailable') return 'Notification';
@@ -177,10 +186,10 @@
     if ($currentView.view === 'activity_detail') return 'Activity';
     if (activeAgent) return activeAgent.project || displayName(activeAgent);
     if ($currentView.view === 'terminal') return 'Terminal';
-    return '🐑 herdr';
+    return 'Herdr';
   });
   const headerMeta = $derived(activeAgent
-    ? [historyTools && (historyTools.mode === 'activity' ? 'Full history' : 'Conversation'), terminalSecondaryLabel(activeAgent)].filter(Boolean).join(' · ')
+    ? [historyTools && (historyTools.mode === 'activity' ? 'Full history' : historyTools.mode === 'chat' ? (activeRelayReady ? agentStatusMarks[agentStatusGroup(activeAgent)].label : relayStatusMark(activeConnection).label) : 'Conversation'), terminalSecondaryLabel(activeAgent)].filter(Boolean).join(' · ')
     : '');
   const headerIndicator = $derived.by(() => {
     if (activeAgent) {
@@ -205,6 +214,7 @@
     void activeTarget;
     void $securityState.locked;
     moreOpen = false;
+    drawerOpen = false;
   });
 
   $effect.pre(() => {
@@ -342,6 +352,30 @@
     navigate(agentOpeningRoute(agent));
   }
 
+  function focusDrawer() { drawerTrigger?.focus(); }
+
+  function openFromDrawer(agent: Agent) {
+    drawerOpen = false;
+    if (activeAgent?.pane_id === agent.pane_id) { void tick().then(focusDrawer); return; }
+    void relayStore.acknowledgePane(agent);
+    const route = agentOpeningRoute(agent);
+    if (agentPage) replaceView(route);
+    else navigate(route);
+    void tick().then(() => headerHeading?.focus());
+  }
+
+  function drawerPage(view: 'agents' | 'launch' | 'settings') {
+    drawerOpen = false;
+    if (view === 'agents') detailedHome = false;
+    if ($currentView.view !== view) navigate({ view });
+    void tick().then(() => headerHeading?.focus());
+  }
+
+  function showTerminal() {
+    if (!activeAgent) return;
+    replaceView({ view: 'terminal', paneId: activeAgent.pane_id, target: targetRefForAgent(activeAgent) || undefined });
+  }
+
   function makeInitialPageHandler(openingRoute: Extract<ViewState, { view: 'history' }>): (page: ConversationPage) => void {
     return (page) => {
       if (!openingRoute.fallbackToTerminalOnInitialUnavailable || page.available) return;
@@ -399,7 +433,7 @@
     const target = activeTarget;
     if (!agent || !target || !stopTurnAvailable || stoppingTurns[target]) return;
     stoppingTurns[target] = true;
-    void leaveMore();
+    if (moreOpen) void leaveMore();
     try {
       const result = await relayStore.sendToAgent(agent, { type: 'interrupt_turn' });
       relayStore.showToast(stopTurnMessage(result.data?.outcome, agentDisplayName(agent.agent || '')));
@@ -467,11 +501,16 @@
 <div class="app-shell">
   <header
     class="app-header"
+    class:chat-header={chatChrome}
     class:home-header={$currentView.view === 'agents'}
     data-app-assets={APP_ASSET_VERSION}
     data-app-build={APP_BUILD_ID}
   >
-    {#if $currentView.view !== 'agents'}
+    {#if chatChrome}
+      <button class="chat-icon" type="button" bind:this={drawerTrigger} aria-label="Open sessions" aria-haspopup="dialog" aria-expanded={drawerOpen} onclick={() => { drawerOpen = true; }}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h16"/></svg>
+      </button>
+    {:else if $currentView.view !== 'agents'}
       <Button variant="ghost" size="icon" aria-label="Back" onclick={closeCurrentView}>
         <svg class="back-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="m15 18-6-6 6-6"></path>
@@ -499,7 +538,7 @@
             <path d="M4 5.5v15M8 7h8M8 11h6"></path>
           </svg>
         </Button>
-      {:else if $currentView.view === 'history'}
+      {:else if $currentView.view === 'history' && !chatChrome}
         <Button
           variant="ghost"
           size="icon"
@@ -514,7 +553,7 @@
           </svg>
         </Button>
       {/if}
-      {#if agentPage}
+      {#if agentPage && !chatChrome}
         <Button
           variant="ghost"
           size="icon"
@@ -531,15 +570,15 @@
         {#if launchOffered}
           <Button variant="ghost" size="icon" aria-label="Start agent" onclick={() => openPage('launch')}>＋</Button>
         {/if}
-        <span class="nav-button-shell">
+        {#if !chatChrome}<span class="nav-button-shell">
           <Button variant="ghost" size="icon" aria-label={settingsLabel} onclick={() => openPage('settings')}>⚙</Button>
           {#if updateNotice}<span class="nav-update-badge" aria-hidden="true"></span>{/if}
-        </span>
+        </span>{/if}
       {/if}
       <span class="nav-button-shell">
         <button class="button button-ghost more-trigger" type="button" bind:this={moreTrigger}
           aria-haspopup="dialog" aria-expanded={moreOpen} aria-label={moreLabel} onclick={openMore}>
-          More{#if nextBlocked}<small>Next blocked</small>{/if}
+          {#if chatChrome}<span aria-hidden="true" class="chat-more-dots">···</span>{:else}More{/if}{#if nextBlocked}<small>Next blocked</small>{/if}
         </button>
         {#if settingsInMore && updateNotice}<span class="nav-update-badge" aria-hidden="true"></span>{/if}
       </span>
@@ -586,6 +625,7 @@
           frame={$frames.get(activeAgent.pane_id)}
           responding={$responding}
           {loadSyntax}
+          canStop={Boolean(stopTurnAvailable)} stopping={Boolean(activeTarget && stoppingTurns[activeTarget])} onStop={stopTurn}
           onInitialPage={openingRoute.fallbackToTerminalOnInitialUnavailable
             ? makeInitialPageHandler(openingRoute)
             : undefined}
@@ -625,10 +665,21 @@
     <main class="page terminal-loading" aria-label="Opening notification">
       <p role="status">Unlocking and validating the exact notification target…</p>
     </main>
+  {:else if chatHome}
+    <main class="chat-home" aria-label="Agents">
+      <ChatSessions agents={visibleAgents} workspaces={visibleWorkspaces} connections={$connections} onopen={openAgent} />
+      <button class="chat-overview-link" type="button" onclick={() => { detailedHome = true; }}>Detailed session overview</button>
+    </main>
   {:else}
     <AgentList bind:workspaceDisclosure agents={$agents} workspaces={$workspaces} relays={$relays} connections={$connections} responding={$responding} onopen={openAgent} />
   {/if}
 </div>
+
+{#if !$securityState.locked}
+  <ChatDrawer bind:open={drawerOpen} agents={visibleAgents} workspaces={visibleWorkspaces} connections={$connections}
+    active={activeAgent} canLaunch={launchOffered} onopen={openFromDrawer} onlaunch={() => drawerPage('launch')}
+    onhome={() => drawerPage('agents')} onsettings={() => drawerPage('settings')} onDismiss={focusDrawer} />
+{/if}
 
 <AppDialog id="app-more" title="More" hideTitle bind:open={moreOpen} onDismiss={focusMore}>
   <div class="chrome-actions" {@attach keepMoreFocus}>
@@ -642,7 +693,7 @@
       <div class="conversation-mode" role="group" aria-label="Conversation display">
         {#each historyModes as mode (mode)}
           <Button variant="secondary" aria-pressed={historyTools.mode === mode} onclick={() => leaveMore(() => { historyView?.setMode(mode); focusMore(); })}>
-            {mode === 'activity' ? 'Full history' : 'Conversation'}
+            {mode === 'activity' ? 'Full history' : mode === 'chat' ? 'Chat' : 'Conversation'}
           </Button>
         {/each}
       </div>
@@ -652,16 +703,21 @@
     {/if}
     <Button id="more-search-agents" variant="secondary" onclick={() => leaveMore(() => { focusMore(); jumpOpen = true; })}>Search all agents</Button>
     {#if agentPage}
+      {#if $currentView.view === 'history' && chatChrome}
+        <Button variant="secondary" disabled={!activeAgent} onclick={() => leaveMore(showTerminal)}>Terminal view</Button>
+        <Button variant="secondary" disabled={!workspaceInspectionAvailable} onclick={() => leaveMore(() => openWorkspace())}>Inspect workspace</Button>
+      {/if}
       {#if stopTurnAvailable}
         <Button variant="secondary" disabled={activeTarget ? stoppingTurns[activeTarget] : false} onclick={stopTurn}>Stop turn</Button>
       {/if}
       <Button variant="secondary" disabled={!activeAgent} onclick={() => leaveMore(() => { focusMore(); manageOpen = true; })}>Manage agent</Button>
     {:else}
+      {#if home && visibleAgents.length}<Button variant="secondary" onclick={() => leaveMore(() => { detailedHome = !detailedHome; })}>{detailedHome ? 'Chat session list' : 'Detailed session overview'}</Button>{/if}
       {#if $currentView.view !== 'workspaces'}<Button variant="secondary" onclick={() => openPage('workspaces')}>Manage workspaces</Button>{/if}
       {#if !home && $currentView.view !== 'launch' && launchOffered}<Button variant="secondary" onclick={() => openPage('launch')}>Start agent</Button>{/if}
       {#if $currentView.view !== 'activity'}<Button variant="secondary" onclick={() => openPage('activity')}>Activity history</Button>{/if}
     {/if}
-    {#if settingsInMore}<Button variant="secondary" onclick={() => openPage('settings')}>{settingsLabel}</Button>{/if}
+    {#if settingsInMore || (home && chatChrome)}<Button variant="secondary" onclick={() => openPage('settings')}>{settingsLabel}</Button>{/if}
     <Button variant="ghost" onclick={() => leaveMore()}>Close</Button>
   </div>
 </AppDialog>

@@ -14,7 +14,7 @@
   import { relayStore } from '$lib/store';
   import type { Agent, ConversationEntry } from '$lib/types';
 
-  let { entry, agent, agentName }: { entry: ConversationEntry; agent: Agent; agentName: string } = $props();
+  let { entry, agent, agentName, includeCode = true }: { entry: ConversationEntry; agent: Agent; agentName: string; includeCode?: boolean } = $props();
   const connections = relayStore.connections;
   const code = $derived(fencedCodeText(entry.text));
 
@@ -72,7 +72,7 @@
     <CopyIcon />
   </Button>
 {/if}
-{#if code}
+{#if code && includeCode}
   <Button
     class="copy-conversation-code"
     variant="ghost"
