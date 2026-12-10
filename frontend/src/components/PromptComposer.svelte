@@ -26,9 +26,9 @@
 
   // blockExplained: the parent already shows why sending is blocked, so the composer does not repeat dispatchBlocked.
   let { agent, frame, readOnly = false, dispatchBlocked: restriction = '', blockExplained = false, attachmentsBlocked = false,
-    placeholder = 'Type a reply…', submitLabel = 'Send prompt', submitAdapter, sending = $bindable(false), onsubmitted }:
+    placeholder = 'Type a reply…', submitLabel = 'Send prompt', submitAdapter, sending = $bindable(false), onsubmitted, canStop = false, stopping = false, onStop, chat = false }:
     { agent: Agent; frame?: TerminalFrame; readOnly?: boolean; dispatchBlocked?: string; blockExplained?: boolean; attachmentsBlocked?: boolean;
-      placeholder?: string; submitLabel?: string; submitAdapter?: ComposerSubmitAdapter; sending?: boolean; onsubmitted?: () => void } = $props();
+      placeholder?: string; submitLabel?: string; submitAdapter?: ComposerSubmitAdapter; sending?: boolean; onsubmitted?: () => void; canStop?: boolean; stopping?: boolean; onStop?: () => void; chat?: boolean } = $props();
   const connections = relayStore.connections;
   const connection = $derived($connections.get(agent.relay_id));
   let mounted = true;
@@ -362,6 +362,16 @@
     activeSlashIndex = 0;
   }
 
+  async function openSlashMenu() {
+    composer = '/';
+    dismissedSlashQuery = null;
+    draftRestored = true;
+    activeSlashIndex = 0;
+    await tick();
+    composerElement.focus();
+    composerElement.setSelectionRange(1, 1);
+  }
+
   function resizeComposer() {
     if (!composerElement) return;
     composerElement.style.height = 'auto';
@@ -553,7 +563,7 @@
   }
 
 </script>
-<div class="prompt-composer">
+<div class="prompt-composer" class:chat-composer={chat}>
     {#if slashMenuOpen}
       <section class="slash-command-popover" aria-label="Command suggestions">
         <header class="slash-command-header">
@@ -668,6 +678,9 @@
           </div>
         </AppDialog>
       {/if}
+      {#if chat && slashCommandsAvailable && !inputLocked && !composer}
+        <button class="chat-icon chat-slash" type="button" aria-label="Browse commands" onclick={openSlashMenu}>/</button>
+      {/if}
       <div class="composer-field">
         <textarea
           bind:this={composerElement}
@@ -695,7 +708,17 @@
         <span id={busySendDescription} hidden>{busySend?.description}</span>
         {#if composer}<button type="button" class="input-clear" aria-label="Clear prompt text" onclick={clearComposer}>×</button>{/if}
       </div>
-      <Button type="submit" size="icon" disabled={!canSend || !promptText} aria-label={sending ? 'Submitting input' : submitLabel} >{sending ? '…' : '➤'}</Button>
+      {#if chat && canStop && !promptText && onStop}
+        <button class="chat-send" type="button" disabled={stopping || readOnly} aria-label="Stop current turn" onclick={onStop}>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        </button>
+      {:else if chat}
+        <button class="chat-send" type="submit" disabled={!canSend || !promptText} aria-label={sending ? 'Submitting input' : submitLabel}>
+          {#if sending}…{:else}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>{/if}
+        </button>
+      {:else}
+        <Button type="submit" size="icon" disabled={!canSend || !promptText} aria-label={sending ? 'Submitting input' : submitLabel} >{sending ? '…' : '➤'}</Button>
+      {/if}
     </form>
     {#if !readOnly && attachmentSnapshot?.items.length}
       <AttachmentProgress snapshot={attachmentSnapshot} restartDisabled={attachmentsLocked || sending} oncancel={cancelAttachmentUpload} onrestart={restartAttachmentUpload} />

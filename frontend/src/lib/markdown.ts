@@ -1,7 +1,7 @@
 import { fileLinksInFragments, findFileLinks, findUriSpans, outsideUnsupportedUris, renderFileLinks, type FileLink, type FileLinkContext } from './file-links';
 import { escapeHtml, HTTP_URL_PATTERN, safeExternalUrl, trimUrlPunctuation } from './rich-output';
 
-const INLINE_MARKUP = /`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)/iyu;
+const INLINE_MARKUP = /`[^`\n]+`|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<![\p{L}\p{N}*])\*(?!\s)[^*\n]+(?<!\s)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_])_(?!\s)[^_\n]+(?<!\s)_(?![\p{L}\p{N}_])|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)/iyu;
 const INLINE_PATTERN = new RegExp(`${INLINE_MARKUP.source}|${HTTP_URL_PATTERN.source}`, 'giu');
 // Markdown does not treat a number longer than nine digits as a list number.
 const LIST_ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])(\s+)(.+)$/u;
@@ -75,8 +75,14 @@ function renderInline(value: string, highlight: string, fileLinks?: FileLinkCont
     const token = match[0];
     if (token.startsWith('`') && token.endsWith('`')) {
       output += `<code>${renderOutputText(token.slice(1, -1), highlight, fileLinks)}</code>`;
+    } else if (token.startsWith('***') && token.endsWith('***')) {
+      output += `<strong><em>${renderInline(token.slice(3, -3), highlight, fileLinks)}</em></strong>`;
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      output += `<del>${renderInline(token.slice(2, -2), highlight, fileLinks)}</del>`;
     } else if (token.startsWith('**') && token.endsWith('**')) {
       output += `<strong>${renderInline(token.slice(2, -2), highlight, fileLinks)}</strong>`;
+    } else if ((token.startsWith('*') && token.endsWith('*')) || (token.startsWith('_') && token.endsWith('_'))) {
+      output += `<em>${renderInline(token.slice(1, -1), highlight, fileLinks)}</em>`;
     } else if (token.startsWith('[')) {
       const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/iu);
       const href = link ? safeExternalUrl(link[2]) : '';

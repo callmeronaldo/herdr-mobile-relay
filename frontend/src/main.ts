@@ -2,6 +2,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { reportUncaughtErrors } from './lib/crash-banner';
 import './app.css';
+import './chat.css';
 reportUncaughtErrors();
 
 const target = document.getElementById('app');

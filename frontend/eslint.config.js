@@ -33,4 +33,9 @@ export default tseslint.config(
       'svelte/prefer-svelte-reactivity': 'off',
     },
   },
+  {
+    // Standalone offline checks deliberately run under Node without the frontend package tree.
+    files: ['tests/offline/*.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
 );

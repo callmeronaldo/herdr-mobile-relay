@@ -6,8 +6,7 @@
   import { paneActive, pollPane } from '$lib/pane-activity.svelte';
   import { promptDispatchRestriction } from '$lib/terminal-input';
   import { targetRefForAgent } from '$lib/resource-id';
-  import ConversationMessage from '$components/ConversationMessage.svelte';
-  import ConversationMessageActions from '$components/ConversationMessageActions.svelte';
+  import ChatTurn from '$components/chat/ChatTurn.svelte';
   import OmoPlan from '$components/OmoPlan.svelte';
   import Button from '$components/ui/Button.svelte';
   import KeyboardIcon from '$components/ui/KeyboardIcon.svelte';
@@ -43,7 +42,10 @@
     onInitialPage,
     onSearchClose,
     loadSyntax,
-  }: { agent: Agent; readOnly?: boolean; frame?: TerminalFrame; responding?: Set<string>; onInitialPage?: (page: ConversationPage) => void; onSearchClose?: () => void; loadSyntax?: LoadSyntax } = $props();
+    canStop = false,
+    stopping = false,
+    onStop,
+  }: { agent: Agent; readOnly?: boolean; frame?: TerminalFrame; responding?: Set<string>; onInitialPage?: (page: ConversationPage) => void; onSearchClose?: () => void; loadSyntax?: LoadSyntax; canStop?: boolean; stopping?: boolean; onStop?: () => void } = $props();
 
   const connections = relayStore.connections;
   const fileLinks = $derived(fileLinkContext(agent, $connections.get(agent.relay_id)));
@@ -96,8 +98,8 @@
   let query = $state('');
   let searchOpen = $state(false);
   let searchField = $state<HTMLInputElement>();
-  let mode = $state<'conversation' | 'activity'>('conversation');
-  const showDiffs = $derived(mode === 'activity' && $connections.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs') === true);
+  let mode = $state<'chat' | 'conversation' | 'activity'>('chat');
+  const showDiffs = $derived(mode !== 'conversation' && $connections.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs') === true);
   let listElement = $state<HTMLElement>(null!);
   let streamElement = $state<HTMLElement>(null!);
   /**
@@ -133,7 +135,7 @@
     const pendingIds = new Set(pendingPrefix.map((entry) => entry.id));
     return compact.filter((entry) => entry.kind === 'notice' || !pendingIds.has(entry.id));
   });
-  const waitingQuestionEntryId = $derived(agentNeedsResponse(agent) && attentionKind(agent) === 'question' ? pendingQuestionEntryId(mode === 'activity' ? [...modeEntries, ...liveEntries] : modeEntries) : null);
+  const waitingQuestionEntryId = $derived(agentNeedsResponse(agent) && attentionKind(agent) === 'question' ? pendingQuestionEntryId(mode !== 'conversation' ? [...modeEntries, ...liveEntries] : modeEntries) : null);
   const questionFormShown = $derived(!readOnly && Boolean(questionInteraction(agent)));
   const screenPickerActive = $derived(frame?.paneId === agent.pane_id && terminalTextInputMode(stripAnsi(frame.content)) === 'filter');
   const inputGate = terminalInputGate(() => agent);
@@ -150,11 +152,11 @@
     return modeEntries.filter(entry => matchesSearch(entry, needle));
   });
   const matchingLiveEntries = $derived.by(() => {
-    if (mode !== 'activity') return [];
+    if (mode === 'conversation') return [];
     const needle = query.trim().toLocaleLowerCase();
     return needle ? liveEntries.filter(entry => matchesSearch(entry, needle)) : liveEntries;
   });
-  const canSearch = $derived(modeEntries.length > 0 || (mode === 'activity' && liveEntries.length > 0));
+  const canSearch = $derived(modeEntries.length > 0 || (mode !== 'conversation' && liveEntries.length > 0));
   const filteredEntries = $derived([...matchingRecordedEntries, ...matchingLiveEntries]);
   const renderStart = $derived.by(() => {
     if (filteredEntries.length <= mountedEntryLimit) return 0;
@@ -201,7 +203,8 @@
   });
 
   onMount(() => {
-    mode = localStorage.getItem('herdr-conversation-view') === 'activity' ? 'activity' : 'conversation';
+    const savedMode = localStorage.getItem('herdr-conversation-view');
+    mode = savedMode === 'conversation' || savedMode === 'activity' ? savedMode : 'chat';
     mounted = true;
     liveReader = new ConversationLiveReader({
       request: (target, revision, after, signal, subscription) => relayStore.getConversationUpdates(target, revision, after, signal, subscription),
@@ -621,7 +624,7 @@
     closeSearch();
   }
 
-  export function setMode(next: 'conversation' | 'activity') {
+  export function setMode(next: 'chat' | 'conversation' | 'activity') {
     windowAdvancePending = true;
     renderAnchor = null;
     mode = next;
@@ -635,17 +638,12 @@
     });
   }
 
-  function formatTimestamp(value: string): string {
-    const timestamp = new Date(value);
-    if (Number.isNaN(timestamp.getTime())) return '';
-    return timestamp.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  }
 
 </script>
 
 <svelte:window onkeydown={dismissSearch} />
 
-<main class="conversation-page" aria-labelledby="conversation-title">
+<main class="conversation-page" class:chat-page={mode === 'chat'} aria-labelledby="conversation-title">
   <h2 class="sr-only" id="conversation-title">Conversation</h2>
   {#if branchUnverified}<small class="hint conversation-branch-trust">Branch unverified<span class="sr-only">: saved history may not reflect the current branch.</span></small>{/if}
   {#if searchOpen}
@@ -739,28 +737,15 @@
       {/if}
       <div class="conversation-stream" bind:this={streamElement}>
         {#each visibleEntries as entry (entry.id)}
-          {@const timestamp = formatTimestamp(entry.timestamp)}
-          <article
-            class:conversation-user={entry.role === 'user'}
-            class:conversation-notice={entry.kind === 'notice'}
-            class:conversation-reply={entry.role === 'assistant' && !entry.kind && entry.text.trim()}
-            class="conversation-entry"
-            data-conversation-entry-id={entry.id}
-          >
-            <header>
-              <strong>{entry.kind === 'notice' ? 'Extension notice' : entry.role === 'user' ? 'You' : agentName}</strong>
-              <span class="conversation-entry-actions">
-                {#if timestamp}<time datetime={entry.timestamp}>{timestamp}</time>{/if}
-                <ConversationMessageActions {entry} {agent} {agentName} />
-              </span>
-            </header>
-            <ConversationMessage role={entry.role} viewState={messageStates.get(entry.id)} text={entry.text} tools={entry.tools} {showDiffs} {loadSyntax} provisional={entry.id.startsWith('live:')} highlight={query.trim()} {fileLinks} awaiting={entry.id === waitingQuestionEntryId ? (questionFormShown ? 'below' : 'elsewhere') : null} />
-            {#if entry.id.startsWith('live:')}<small>Live · not saved yet</small>{/if}
-            {#if entry.truncated}<small>Long turn truncated by the relay.</small>{/if}
-          </article>
+          <ChatTurn {entry} {agent} {agentName} viewState={messageStates.get(entry.id)} {showDiffs} {loadSyntax}
+            highlight={query.trim()} {fileLinks} compact={mode === 'chat'}
+            awaiting={entry.id === waitingQuestionEntryId ? (questionFormShown ? 'below' : 'elsewhere') : null} />
         {/each}
       </div>
     </section>
+  {/if}
+  {#if mode === 'chat' && !pinnedToBottom && filteredEntries.length && !query.trim()}
+    <div class="chat-follow-row"><button class="chat-icon chat-follow" type="button" aria-label="Back to latest messages" onclick={resumeFollowing}>↓</button></div>
   {/if}
   <div class="conversation-input-area">
     {#if !readOnly && delivery.uncertain}
@@ -772,7 +757,7 @@
     {#key JSON.stringify(targetRefForAgent(agent))}
       <PromptComposer {agent} {frame} {readOnly}
         {dispatchBlocked}
-        placeholder={inputPlaceholder} onsubmitted={() => { historyController?.refresh(); }} />
+        placeholder={inputPlaceholder} chat={mode === 'chat'} {canStop} {stopping} {onStop} onsubmitted={() => { historyController?.refresh(); }} />
     {/key}
     {#if readOnly}
       <p class="conversation-composer-status" role="status">Reader access is read only. Use a controller device to send input or answer prompts.</p>
