@@ -11,7 +11,6 @@
   import GlobalJump from '$components/GlobalJump.svelte';
   import LockScreen from '$components/LockScreen.svelte';
   import ManageDialog from '$components/ManageDialog.svelte';
-  import SettingsView from '$components/SettingsView.svelte';
   import StatusMark from '$components/StatusMark.svelte';
   import TerminalView from '$components/TerminalView.svelte';
   import UpdateProgressDialog from '$components/UpdateProgressDialog.svelte';
@@ -189,7 +188,9 @@
     return 'Herdr';
   });
   const headerMeta = $derived(activeAgent
-    ? [historyTools && (historyTools.mode === 'activity' ? 'Full history' : historyTools.mode === 'chat' ? (activeRelayReady ? agentStatusMarks[agentStatusGroup(activeAgent)].label : relayStatusMark(activeConnection).label) : 'Conversation'), terminalSecondaryLabel(activeAgent)].filter(Boolean).join(' · ')
+    ? chatChrome
+      ? [activeRelayReady ? agentStatusMarks[agentStatusGroup(activeAgent)].label : relayStatusMark(activeConnection).label, activeAgent.agent, hostLabel(activeAgent)].filter(Boolean).join(' · ')
+      : [historyTools && (historyTools.mode === 'activity' ? 'Full history' : 'Conversation'), terminalSecondaryLabel(activeAgent)].filter(Boolean).join(' · ')
     : '');
   const headerIndicator = $derived.by(() => {
     if (activeAgent) {
@@ -586,7 +587,13 @@
   </header>
 
   {#if $currentView.view === 'settings'}
-    <SettingsView {readOnlyRelayIds} />
+    {#await importOrReload(() => import('$components/SettingsView.svelte'), () => get(currentView).view === 'settings')}
+      <main class="page" aria-label="Opening settings"><p role="status">Loading settings…</p></main>
+    {:then { default: SettingsView }}
+      <SettingsView {readOnlyRelayIds} />
+    {:catch error}
+      <main class="page"><p role="alert">{error instanceof AppReloadHeld ? error.message : 'Settings could not be loaded. Reload the app to try again.'}</p></main>
+    {/await}
   {:else if $currentView.view === 'workspaces'}
     <WorkspaceManager {readOnlyRelayIds} />
   {:else if $currentView.view === 'launch'}

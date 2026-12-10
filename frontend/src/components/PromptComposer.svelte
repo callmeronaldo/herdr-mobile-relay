@@ -563,6 +563,37 @@
   }
 
 </script>
+
+{#snippet promptField()}
+  <div class="composer-field">
+    <textarea
+      bind:this={composerElement}
+      bind:value={composer}
+      rows="1"
+      disabled={readOnly}
+      placeholder={busySend?.placeholder ?? placeholder}
+      role="combobox"
+      aria-label="Prompt"
+      aria-describedby={busySend && busySendDescription}
+      aria-autocomplete="list"
+      aria-haspopup="listbox"
+      aria-expanded={slashMenuOpen}
+      aria-controls={slashMenuOpen ? 'slash-command-options' : undefined}
+      aria-activedescendant={slashMenuOpen && effectiveSlashIndex >= 0 ? `slash-command-option-${effectiveSlashIndex}` : undefined}
+      autocomplete="off"
+      autocorrect={promptAutocorrect}
+      autocapitalize="sentences"
+      spellcheck={promptSpellcheck}
+      enterkeyhint="enter"
+      oninput={composerInput}
+      onkeydown={keydown}
+      onpaste={paste}
+    ></textarea>
+    <span id={busySendDescription} hidden>{busySend?.description}</span>
+    {#if composer}<button type="button" class="input-clear" aria-label="Clear prompt text" onclick={clearComposer}>×</button>{/if}
+  </div>
+{/snippet}
+
 <div class="prompt-composer" class:chat-composer={chat}>
     {#if slashMenuOpen}
       <section class="slash-command-popover" aria-label="Command suggestions">
@@ -661,6 +692,7 @@
       </section>
     {/if}
     <form class="term-input" aria-label="Send a prompt" aria-busy={sending || uploadingAttachment} onsubmit={(event) => { event.preventDefault(); void sendPrompt(); }}>
+      {#if chat}{@render promptField()}{/if}
       {#if attachmentsAvailable}
         <button type="button" class="button button-ghost button-icon attach-trigger" bind:this={attachTrigger} disabled={pickerDisabled}
           aria-label="Attach" aria-haspopup="dialog" aria-expanded={attachOpen} onclick={() => { attachOpen = true; }}>
@@ -681,33 +713,7 @@
       {#if chat && slashCommandsAvailable && !inputLocked && !composer}
         <button class="chat-icon chat-slash" type="button" aria-label="Browse commands" onclick={openSlashMenu}>/</button>
       {/if}
-      <div class="composer-field">
-        <textarea
-          bind:this={composerElement}
-          bind:value={composer}
-          rows="1"
-          disabled={readOnly}
-          placeholder={busySend?.placeholder ?? placeholder}
-          role="combobox"
-          aria-label="Prompt"
-          aria-describedby={busySend && busySendDescription}
-          aria-autocomplete="list"
-          aria-haspopup="listbox"
-          aria-expanded={slashMenuOpen}
-          aria-controls={slashMenuOpen ? 'slash-command-options' : undefined}
-          aria-activedescendant={slashMenuOpen && effectiveSlashIndex >= 0 ? `slash-command-option-${effectiveSlashIndex}` : undefined}
-          autocomplete="off"
-          autocorrect={promptAutocorrect}
-          autocapitalize="sentences"
-          spellcheck={promptSpellcheck}
-          enterkeyhint="enter"
-          oninput={composerInput}
-          onkeydown={keydown}
-          onpaste={paste}
-        ></textarea>
-        <span id={busySendDescription} hidden>{busySend?.description}</span>
-        {#if composer}<button type="button" class="input-clear" aria-label="Clear prompt text" onclick={clearComposer}>×</button>{/if}
-      </div>
+      {#if !chat}{@render promptField()}{/if}
       {#if chat && canStop && !promptText && onStop}
         <button class="chat-send" type="button" disabled={stopping || readOnly} aria-label="Stop current turn" onclick={onStop}>
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
