@@ -739,9 +739,10 @@
         <p class="conversation-source-status">Showing {renderStart + 1}–{Math.min(filteredEntries.length, renderStart + mountedEntryLimit)} of {filteredEntries.length} loaded messages. Search covers loaded history.</p>
       {/if}
       <div class="conversation-stream" bind:this={streamElement}>
-        {#each visibleEntries as entry (entry.id)}
+        {#each visibleEntries as entry, index (entry.id)}
           <ChatTurn {entry} {agent} {agentName} viewState={messageStates.get(entry.id)} {showDiffs} {loadSyntax}
             highlight={query.trim()} {fileLinks} compact={mode === 'chat'}
+            showAuthor={index === 0 || visibleEntries[index - 1].role !== 'assistant'}
             awaiting={entry.id === waitingQuestionEntryId ? (questionFormShown ? 'below' : 'elsewhere') : null} />
         {/each}
       </div>

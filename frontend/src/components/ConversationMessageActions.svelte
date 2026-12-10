@@ -14,7 +14,7 @@
   import { relayStore } from '$lib/store';
   import type { Agent, ConversationEntry } from '$lib/types';
 
-  let { entry, agent, agentName, includeCode = true }: { entry: ConversationEntry; agent: Agent; agentName: string; includeCode?: boolean } = $props();
+  let { entry, agent, agentName, includeCode = true, compact = false }: { entry: ConversationEntry; agent: Agent; agentName: string; includeCode?: boolean; compact?: boolean } = $props();
   const connections = relayStore.connections;
   const code = $derived(fencedCodeText(entry.text));
 
@@ -54,11 +54,15 @@
 {#if entry.role === 'assistant' && entry.text && $speechEnabled}
   <Button
     variant="ghost"
-    size="sm"
+    size={compact ? 'icon' : 'sm'}
     aria-label={$speechState === 'speaking' ? 'Stop reading response' : 'Read response aloud'}
     title={$speechState === 'speaking' ? 'Stop reading' : `Read aloud in ${speechLanguageLabel($speechLanguage)}`}
     onclick={() => toggleSpeech(entry.text)}
-  >{$speechState === 'speaking' ? 'Stop' : 'Speak'}</Button>
+  >{#if compact}
+    <svg class="action-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      {#if $speechState === 'speaking'}<rect x="7" y="7" width="10" height="10" rx="2" />{:else}<path d="M11 5 6 9H3v6h3l5 4V5ZM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />{/if}
+    </svg>
+  {:else}{$speechState === 'speaking' ? 'Stop' : 'Speak'}{/if}</Button>
 {/if}
 {#if entry.text}
   <Button

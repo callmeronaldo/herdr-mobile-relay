@@ -75,11 +75,13 @@ it('keeps genuine assistant and tool code blocks, not raw terminal output', asyn
   const view = conversation();
   await view.rerender({ frame: frame() });
   expect(await screen.findByText('const answer = 42;')).toBeVisible();
-  expect(document.querySelector('.conversation-tools details')).toBeNull();
+  await waitFor(() => expect(view.component.getTools().mode).toBe('chat'));
+  expect(document.querySelector('.chat-tool-group')?.hasAttribute('open')).toBe(false);
+  expect(screen.queryByText(/export const kept = true;/)).not.toBeInTheDocument();
   view.component.setMode('activity');
   await waitFor(() => expect(view.component.getTools().mode).toBe('activity'));
-  document.querySelector('.conversation-tools details')!.setAttribute('open', '');
-  expect(screen.getByText(/export const kept = true;/)).toBeVisible();
+  await fireEvent.click(document.querySelector<HTMLElement>('.conversation-tools details summary')!);
+  expect(await screen.findByText(/export const kept = true;/)).toBeVisible();
   uncluttered();
 });
 
