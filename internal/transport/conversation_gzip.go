@@ -20,7 +20,7 @@ func compressConversationPayload(data []byte, enabled bool) []byte {
 		OK     bool   `json:"ok"`
 	}
 	if json.Unmarshal(data, &envelope) != nil || envelope.Type != "command_result" || !envelope.OK ||
-		(envelope.Action != "get_conversation_history" && envelope.Action != "get_conversation_updates") {
+		(envelope.Action != "get_conversation_history" && envelope.Action != "get_conversation_updates" && envelope.Action != "get_conversation_tool_detail") {
 		return data
 	}
 	var buf bytes.Buffer

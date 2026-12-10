@@ -25,6 +25,7 @@ func TestConversationGzipPolicy(t *testing.T) {
 		enabled, compressed bool
 	}{
 		{"negotiated", raw, true, true}, {"old client", raw, false, false},
+		{"tool detail", conversationGzipFixture("get_conversation_tool_detail", strings.Repeat("code 中文🙂\n", 300)), true, true},
 		{"small", conversationGzipFixture("get_conversation_updates", "hello"), true, false},
 		{"credentials", conversationGzipFixture("device_list", strings.Repeat("secret", 1000)), true, false},
 		{"handshake", []byte(`{"type":"e2ee_server_finish","credential_secret":"` + strings.Repeat("x", 2000) + `"}`), true, false},

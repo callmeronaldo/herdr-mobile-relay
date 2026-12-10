@@ -1,7 +1,7 @@
 import { CommandError } from './command-error';
 import { parseWireSafeInteger } from './protocol';
 import { isRecord } from './record';
-import type { ConversationEditDiff, ConversationPage, OmoTodoState } from './types';
+import type { ConversationEditDiff, ConversationPage, ConversationTool, OmoTodoState } from './types';
 
 function normalizeOmoTodoState(value: unknown): OmoTodoState | undefined {
   if (!isRecord(value)) return undefined;
@@ -150,6 +150,29 @@ function normalizeEditDiff(value: unknown): ConversationEditDiff | undefined {
   return { kind, path, added, removed, text, truncated };
 }
 
+function normalizeConversationTool(value: unknown, editDiffs: boolean): ConversationTool | undefined {
+  const tool = browseRecord(value);
+  if (!tool) return;
+  const diff = toolEditDiff(tool, editDiffs);
+  const detailRef = tool.detail_ref == null ? undefined : browseString(tool.detail_ref, 43, true);
+  if (detailRef && !/^[A-Za-z0-9_-]{43}$/u.test(detailRef)) invalidBrowse();
+  return {
+    ...(diff ? { diff } : {}),
+    id: browseIdentity(tool.id, 256), name: browseText(tool.name, 160) || 'Tool',
+    input: browseText(tool.input, 1_048_576), output: browseText(tool.output, 1_048_576),
+    ...(tool.state === 'running' || tool.state === 'completed' || tool.state === 'failed' ? { state: tool.state } : {}),
+    ...(typeof tool.parent_id === 'string' ? { parentId: browseIdentity(tool.parent_id, 256) } : {}),
+    ...(detailRef ? { detailRef, summary: browseText(tool.summary, 128) } : {}),
+    error: tool.error === true, truncated: tool.truncated === true,
+  };
+}
+
+export function normalizeConversationToolDetail(value: unknown, editDiffs = false): ConversationTool {
+  const tool = normalizeConversationTool(value, editDiffs);
+  if (!tool || tool.detailRef || !browseRecord(value)?.name) invalidBrowse();
+  return tool;
+}
+
 export function normalizeConversationPage(value: unknown, editDiffs = false): ConversationPage {
   const data = browseRecord(value, true)!;
   if (typeof data.available !== 'boolean' || typeof data.has_more !== 'boolean' || !Array.isArray(data.entries) || data.entries.length > 200) invalidBrowse();
@@ -158,17 +181,8 @@ export function normalizeConversationPage(value: unknown, editDiffs = false): Co
     if (!entry || (entry.role !== 'user' && entry.role !== 'assistant')) return [];
     const text = browseText(entry.text, 1_048_576);
     const tools = (Array.isArray(entry.tools) ? entry.tools : []).slice(0, 128).flatMap((candidateTool: unknown) => {
-      const tool = browseRecord(candidateTool);
-      if (!tool) return [];
-      const diff = toolEditDiff(tool, editDiffs);
-      return [{
-        ...(diff ? { diff } : {}),
-        id: browseIdentity(tool.id, 256), name: browseText(tool.name, 160) || 'Tool',
-        input: browseText(tool.input, 1_048_576), output: browseText(tool.output, 1_048_576),
-        ...(tool.state === 'running' || tool.state === 'completed' || tool.state === 'failed' ? { state: tool.state } : {}),
-        ...(typeof tool.parent_id === 'string' ? { parentId: browseIdentity(tool.parent_id, 256) } : {}),
-        error: tool.error === true, truncated: tool.truncated === true,
-      }];
+      const tool = normalizeConversationTool(candidateTool, editDiffs);
+      return tool ? [tool] : [];
     });
     const normalized = {
       ...(entry.kind === 'compaction' || entry.kind === 'notice' ? { kind: entry.kind } : {}),

@@ -144,7 +144,7 @@
   const dispatchBlocked = $derived(promptDispatchRestriction(agent, screenPickerActive));
   const inputPlaceholder = $derived(readOnly ? 'Reader access is read only' : 'Type a reply…');
   function matchesSearch(entry: ConversationEntry, needle: string): boolean {
-    return `${entry.text} ${(entry.tools || []).map(tool => `${tool.name} ${tool.input || ''} ${tool.output || ''}`).join(' ')}`.toLocaleLowerCase().includes(needle);
+    return `${entry.text} ${(entry.tools || []).map(tool => `${tool.name} ${tool.summary || ''} ${tool.input || ''} ${tool.output || ''}`).join(' ')}`.toLocaleLowerCase().includes(needle);
   }
   const matchingRecordedEntries = $derived.by(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -653,6 +653,7 @@
       <input bind:this={searchField} type="search" bind:value={query} autocomplete="off" spellcheck="false" aria-label="Search loaded conversation" placeholder="Search loaded conversation" />
       <Button variant="secondary" size="sm" onclick={closeSearch} aria-label="Close conversation search">Close</Button>
     </div>
+    {#if [...entries, ...liveEntries].some(entry => entry.tools?.some(tool => tool.detailRef))}<p class="hint">Search excludes tool details that are loaded on demand.</p>{/if}
   {/if}
   {#if liveStatusText}<p class="conversation-source-status" role="status">{liveStatusText}</p>{/if}
   {#if readOnly}

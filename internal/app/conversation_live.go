@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0cv/herdr-mobile-relay/internal/agentkind"
 	"github.com/0cv/herdr-mobile-relay/internal/conversation"
 	"github.com/0cv/herdr-mobile-relay/internal/coordinator"
 	"github.com/0cv/herdr-mobile-relay/internal/pibridge"
@@ -632,6 +633,9 @@ func (s *Server) runConversationUpdates(client *transport.ClientConn, inbound pr
 			if !s.conversationCurrent(feed) || s.authorizeDeviceAction(client, protocol.ActionMetadata{Operation: action, Class: protocol.ActionReadOnly}, "") != nil {
 				reply.fail("Conversation source disconnected")
 				return
+			}
+			if inbound.ToolSummaries && agentkind.Of(feed.agent.Agent) == agentkind.Pi {
+				batch.Entries = s.conversationToolDetails.Summarize(conversationScope(feed.agent), batch.Entries)
 			}
 			if !inbound.Stream {
 				reply.complete(batch)

@@ -328,6 +328,8 @@ export interface ConversationTool {
   error?: boolean;
   truncated?: boolean;
   diff?: ConversationEditDiff;
+  detailRef?: string;
+  summary?: string;
 }
 
 export interface ConversationEntry {

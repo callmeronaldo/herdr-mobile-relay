@@ -22,6 +22,7 @@
     "conversation_history",
     "conversation_activity",
     "conversation_stream",
+    "conversation_tool_details",
     "conversation_edit_diffs",
     "pane_size_opt_in",
     "pane_size_opt_in_rows",

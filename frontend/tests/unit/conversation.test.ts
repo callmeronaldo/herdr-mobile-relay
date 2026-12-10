@@ -311,8 +311,11 @@ describe('clampPayload', () => {
 });
 
 describe('ConversationMessage tool cards', () => {
-  it('shows decoded arguments instead of the raw JSON blob', () => {
+  it('shows decoded arguments instead of the raw JSON blob when expanded', async () => {
     const { container } = render(ConversationMessage, { viewState: { tableOffsets: [], openTools: new Set<string>() }, text: '', tools: [bashTool] });
+    expect(container.querySelector('pre')).toBeNull();
+    await userEvent.setup().click(container.querySelector('summary')!);
+    await waitFor(() => expect(container.querySelector('pre')).not.toBeNull());
     const input = container.querySelector('pre');
     expect(input).toHaveTextContent('command: python3 /tmp/band-sample.py');
     expect(container.textContent).not.toContain('{"command"');
@@ -328,7 +331,8 @@ describe('ConversationMessage tool cards', () => {
     });
 
     expect(container.textContent).not.toContain('line-199');
-    const toggle = screen.getByRole('button', { expanded: false, name: 'Show all 200 lines' });
+    await user.click(container.querySelector('summary')!);
+    const toggle = await screen.findByRole('button', { expanded: false, name: 'Show all 200 lines' });
 
     await user.click(toggle);
 

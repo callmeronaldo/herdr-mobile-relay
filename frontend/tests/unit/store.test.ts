@@ -165,6 +165,33 @@ describe('relay command store', () => {
     }
   });
 
+  it('opts in to tool summaries and requests a scoped detail only explicitly', async () => {
+    const socket = connectRelay({ capabilities: ['conversation_history', 'conversation_tool_details', 'conversation_edit_diffs'] });
+    const config = get(relayStore.relayConfigs)[0];
+    const agent = { ...preferenceAgent(config.id, 'w1:p1', 'terminal'), agent: 'pi' };
+    const ref = 'a'.repeat(43);
+    const pending = relayStore.getConversationHistory(agent);
+    const request = await vi.waitFor(() => {
+      const sent = socket.messages().find(message => message.type === 'get_conversation_history');
+      expect(sent).toMatchObject({ tool_summaries: true });
+      return sent!;
+    });
+    socket.message({ type: 'command_result', request_id: request.request_id, ok: true, phase: 'completed', data: {
+      available: true, has_more: false, state: 'ready', mode: 'recent', entries: [{ id: 'entry', role: 'assistant', tools: [{ name: 'read', detail_ref: ref, summary: 'main.cpp' }] }],
+    } });
+    const tool = (await pending).entries[0].tools![0];
+    expect(tool).toMatchObject({ detailRef: ref, summary: 'main.cpp', input: '', output: '' });
+    expect(socket.messages().some(message => message.type === 'get_conversation_tool_detail')).toBe(false);
+    const detail = relayStore.getConversationToolDetail(agent, ref, new AbortController().signal);
+    const read = await vi.waitFor(() => {
+      const sent = socket.messages().find(message => message.type === 'get_conversation_tool_detail');
+      expect(sent).toMatchObject({ detail_ref: ref, target: targetRefForAgent(agent) });
+      return sent!;
+    });
+    socket.message({ type: 'command_result', request_id: read.request_id, ok: true, phase: 'completed', data: { name: 'read', output: 'complete source' } });
+    expect(await detail).toMatchObject({ name: 'read', output: 'complete source' });
+  });
+
   it('delivers continuous updates on one request and drops frames after abort', async () => {
     const socket = connectRelay({ capabilities: ['conversation_activity', 'conversation_stream'] });
     const config = get(relayStore.relayConfigs)[0];
