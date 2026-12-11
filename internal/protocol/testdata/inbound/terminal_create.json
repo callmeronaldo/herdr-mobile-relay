@@ -1,0 +1,8 @@
+{
+  "type": "terminal_create",
+  "protocol": 3,
+  "request_id": "req-terminal-create",
+  "cwd": "/home/user/project",
+  "name": "shell",
+  "workspace_id": "workspace-1"
+}

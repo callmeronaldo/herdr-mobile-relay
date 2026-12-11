@@ -235,6 +235,7 @@ type Pane struct {
 	Scroll         PaneScroll   `json:"scroll"`
 	ForegroundCwd  string       `json:"foreground_cwd"`
 	Session        AgentSession `json:"agent_session"`
+	MobileLabel    string       `json:"-"`
 }
 
 type PaneScroll struct {

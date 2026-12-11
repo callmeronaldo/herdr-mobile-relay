@@ -110,6 +110,7 @@ func TestInputAndLifecycleActionClassification(t *testing.T) {
 		{"send_input", true},
 		{"submit_prompt", true},
 		{"agent_clear", true},
+		{"terminal_create", true},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			metadata, known := ClassifyAction(tc.action)
@@ -245,6 +246,7 @@ var inboundFixtureFields = map[string]Inbound{
 	"upload_finish.json":    {Type: "upload_finish", RequestID: "req-upload-finish", Protocol: 3, Target: uploadTarget},
 	"workspace_close.json":  {Type: "workspace_close", RequestID: "req-workspace-close", Protocol: 3, WorkspaceID: "w1"},
 	"workspace_create.json": {Type: "workspace_create", RequestID: "req-workspace-create", Protocol: 3, Cwd: "/home/user/project", Label: "Project"},
+	"terminal_create.json":  {Type: "terminal_create", RequestID: "req-terminal-create", Protocol: 3, Cwd: "/home/user/project", Name: "shell", WorkspaceID: "workspace-1"},
 	"workspace_rename.json": {Type: "workspace_rename", RequestID: "req-workspace-rename", Protocol: 3, WorkspaceID: "w1", Label: "Renamed Project"},
 	"workspace_reorder.json": {
 		Type: "workspace_reorder", RequestID: "req-workspace-reorder", Protocol: 3, WorkspaceIDs: []string{"w1", "w2"}, BeforeWorkspaceID: "w5",

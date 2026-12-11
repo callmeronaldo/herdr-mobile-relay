@@ -37,6 +37,7 @@ type Config struct {
 	SocketPath        string
 	PollInterval      float64
 	IdleQuestionProbe bool
+	TerminalSessions  bool
 	RuntimeDir        string
 	LogFormat         string
 	LogLevel          slog.Level
@@ -72,6 +73,7 @@ func Load() (*Config, error) {
 		HerdrBin:          os.Getenv("HERDR_BIN"),
 		PollInterval:      envFloatOr("HERDR_RELAY_POLL_INTERVAL", 2.0),
 		IdleQuestionProbe: envBoolOr("HERDR_RELAY_IDLE_QUESTION_PROBE", true),
+		TerminalSessions:  envBoolOr("HERDR_RELAY_TERMINALS", false),
 		LogFormat:         envOr("HERDR_RELAY_LOG_FORMAT", "text"),
 
 		WebRTCUDPPort:       envIntOr("HERDR_WEBRTC_UDP_PORT", 0),
@@ -160,6 +162,11 @@ func Load() (*Config, error) {
 // the Pi integration.
 func (c *Config) TUI() bool {
 	return c.Backend != "hc" && c.Backend != "rex"
+}
+
+// SharedTerminals enables the opt-in shell surface only on supported local backends.
+func (c *Config) SharedTerminals() bool {
+	return c.TerminalSessions && (c.TUI() || c.Backend == "hc")
 }
 
 func (c *Config) Addr() string {

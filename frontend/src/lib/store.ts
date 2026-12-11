@@ -172,6 +172,7 @@ const INVENTORY_REQUIRED_COMMANDS: Record<string, true> = {
   send_filter_text: true,
   send_secret: true,
   agent_start: true,
+  terminal_create: true,
   agent_rename: true,
   tab_reorder: true,
   agent_stop: true,

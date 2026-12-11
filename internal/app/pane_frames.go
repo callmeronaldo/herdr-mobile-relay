@@ -20,6 +20,10 @@ func (s *Server) handleReadPane(ctx context.Context, client *transport.ClientCon
 	request := s.paneReadRequest(client, inbound)
 	s.stopPaneWatch(client.ID(), inbound.PaneID)
 	resp := s.preparePaneResponse(request, s.dispatcher.HandleReadPane(ctx, request))
+	if inbound.Target != nil && validateExactPaneTarget(s.state, inbound, true) != nil {
+		s.hub.Send(client, protocol.ErrorResponse(inbound.RequestID, protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})))
+		return
+	}
 	resp["request_id"] = inbound.RequestID
 	if inbound.Target != nil {
 		resp["target"] = *inbound.Target
@@ -104,7 +108,10 @@ func (s *Server) classifyPaneResponse(request coordinator.PaneReadRequest, respo
 	if agent != nil {
 		agentName = agent.Agent
 	}
-	classification := question.Classify(content, agentName)
+	var classification question.Classification
+	if agent == nil || !agent.Shell {
+		classification = question.Classify(content, agentName)
+	}
 	liveDialog := false
 	if agent != nil && (agent.ProbeGoverned() || agent.StrictAttention) {
 		live, _ := question.ClassifyLive(content, agentName)

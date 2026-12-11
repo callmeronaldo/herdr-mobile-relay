@@ -31,7 +31,7 @@
   const inheritedPaneViewLabel = $derived(`Use default (${$defaultAgentView === 'conversation' ? 'Conversation' : 'Terminal'})`);
 
   const sessionRenameAvailable = $derived(Boolean(
-    agent && agentKind(agent.agent) !== 'opencode',
+    agent && !agent.shell && agentKind(agent.agent) !== 'opencode',
   ));
 
   $effect(() => {
@@ -185,7 +185,7 @@
     try {
       await relayStore.sendToAgent(agent, { type: 'agent_stop' });
       open = false;
-      relayStore.showToast('Agent stopped.');
+      relayStore.showToast(agent.shell ? 'Terminal closed.' : 'Agent stopped.');
       replaceView({ view: 'agents' });
     } catch (error) {
       relayStore.showToast((error as Error).message, true);
@@ -195,7 +195,7 @@
   }
 </script>
 
-<AppDialog id="manage-agent-dialog" bind:open title="Manage Agent" description={agent ? `${displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
+<AppDialog id="manage-agent-dialog" bind:open title={agent?.shell ? 'Manage Terminal' : 'Manage Agent'} description={agent ? `${displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
   {#if renameMode}
     <form class="form-stack" onsubmit={(event) => {
       event.preventDefault();
@@ -213,7 +213,7 @@
     <div bind:this={confirmPanel} class="form-stack">
       <p class="warning" role="alert">
         {confirming === 'stop'
-          ? 'Stop this agent? Its pane closes on the computer.'
+          ? (agent?.shell ? 'Close this terminal on the computer?' : 'Stop this agent? Its pane closes on the computer.')
           : 'Clear this agent? A fresh agent starts in the same working directory.'}
       </p>
       <div class="dialog-actions">
@@ -229,6 +229,7 @@
     <ManageKeyRow>
       {#snippet children(editKeyRow)}
         <div bind:this={actionMenu} class="form-stack">
+          {#if !agent?.shell}
           <label for="pane-default-view">Default View</label>
           <select
             id="pane-default-view"
@@ -248,17 +249,18 @@
               A stable pane identity is unavailable, so this preference cannot be saved yet.
             {/if}
           </p>
+          {/if}
           <div class="dialog-actions">
-            {#if capabilities.includes('tab_rename')}
+            {#if !agent?.shell && capabilities.includes('tab_rename')}
               <Button data-rename-action="tab" disabled={busy || readOnly} onclick={() => beginRename('tab')}>Rename Tab</Button>
             {/if}
             {#if sessionRenameAvailable}
               <Button data-rename-action="session" variant="secondary" disabled={busy || readOnly} onclick={() => beginRename('session')}>Rename Session</Button>
             {/if}
-            {#if capabilities.includes('agent_launch')}
+            {#if !agent?.shell && capabilities.includes('agent_launch')}
               <Button data-confirm-action="clear" variant="secondary" disabled={busy || readOnly} onclick={clearAgent}>Clear Agent</Button>
             {/if}
-            <Button data-confirm-action="stop" variant="danger" disabled={busy || readOnly} onclick={stopAgent}>Stop Agent</Button>
+            <Button data-confirm-action="stop" variant="danger" disabled={busy || readOnly} onclick={stopAgent}>{agent?.shell ? 'Close Terminal' : 'Stop Agent'}</Button>
             {@render editKeyRow()}
             <Button variant="ghost" disabled={busy} onclick={() => { open = false; }}>Close</Button>
           </div>

@@ -25,6 +25,7 @@
 
   let relayId = $state('');
   let profileId = $state('');
+  let terminal = $state(false);
   let hermesProfile = $state('');
   let cwd = $state('');
   let name = $state('');
@@ -46,13 +47,15 @@
   const connectedRelays = $derived($relays.filter((relay) => {
     const connection = $connections.get(relay.id);
     return connection?.status === 'connected' && connection.inventory.state === 'ready'
-      && connection.capabilities.includes('agent_launch');
+      && (connection.capabilities.includes('agent_launch') || connection.capabilities.includes('terminal_sessions'));
   }));
   const unavailableRelays = $derived($relays.filter((relay) => {
     const connection = $connections.get(relay.id);
     return connection?.status === 'connected' && connection.inventory.state !== 'ready';
   }));
   const connection = $derived($connections.get(relayId));
+  const terminalAvailable = $derived(connection?.capabilities.includes('terminal_sessions') === true);
+  const agentAvailable = $derived(connection?.capabilities.includes('agent_launch') === true);
   // The relay refuses the home folder itself; only a project folder below it can run an agent.
   // Only the listing of the selected folder counts: a failed reload keeps an older listing.
   const atHome = $derived(Boolean(
@@ -64,7 +67,7 @@
   // The builtin Hermes profile id is "hermes". The resolver never serializes a
   // kind for an agent profile, so the id is the only reliable signal that the
   // start command accepts hermes_profile at all.
-  const isHermes = $derived(profileId === 'hermes');
+  const isHermes = $derived(!terminal && profileId === 'hermes');
   // Empty first option = "use Hermes sticky active profile" (no -p flag).
   // This preserves the behaviour of `hermes profile use <name>` on the computer.
   const hermesProfiles = $derived(
@@ -102,6 +105,8 @@
         ? requestedRelayId
         : connectedRelays[0]?.id || '';
     }
+    if (!terminalAvailable) terminal = false;
+    else if (!agentAvailable) terminal = true;
     if (!profiles.some((profile) => profile.id === profileId)) profileId = profiles[0]?.id || '';
     // A profile can disappear from the relay (renamed, or the connection moved
     // to another computer), so the picker falls back instead of submitting a
@@ -114,7 +119,7 @@
       cwd = initialPath;
       if (initialPath) {
         directoryRelayId = relayId;
-        name = suggestedLaunchName(initialPath, profileId);
+        name = suggestedLaunchName(initialPath, terminal ? 'terminal' : profileId);
       }
       void directoryLoader.load(initialPath);
     }
@@ -126,13 +131,13 @@
       directoryOpen = false;
       cwd = listing.current.path;
       directoryRelayId = loadRelayId;
-      name = suggestedLaunchName(cwd, profileId);
+      name = suggestedLaunchName(cwd, terminal ? 'terminal' : profileId);
     },
     () => {},
   );
 
   function updateName() {
-    name = suggestedLaunchName(cwd, profileId);
+    name = suggestedLaunchName(cwd, terminal ? 'terminal' : profileId);
   }
 
   function closeDirectoryForOtherField(event: FocusEvent) {
@@ -166,14 +171,19 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (submitting || !relayId || readOnly || atHome || connection?.directoryLoading || directoryRelayId !== relayId || !profileId || !cwd || !name) return;
+    if (submitting || !relayId || readOnly || atHome || connection?.directoryLoading || directoryRelayId !== relayId || (terminal ? !terminalAvailable : !agentAvailable || !profileId) || !cwd || !name) return;
     const launch = { relayId, controller: new AbortController() };
     activeLaunch = launch;
     submitting = true;
     error = false;
-    status = 'Starting agent…';
+    status = terminal ? 'Creating terminal…' : 'Starting agent…';
     try {
-      const result = await relayStore.sendCommand(launch.relayId, {
+      const result = await relayStore.sendCommand(launch.relayId, terminal ? {
+        type: 'terminal_create',
+        name: name.trim(),
+        cwd: cwd.trim(),
+        workspace_id: targetWorkspace?.workspace_id || '',
+      } : {
         type: 'agent_start',
         profile_id: profileId,
         name: name.trim(),
@@ -181,10 +191,10 @@
         prompt,
         workspace_id: targetWorkspace?.workspace_id || '',
         ...(isHermes && hermesProfile !== '' ? { hermes_profile: hermesProfile } : {}),
-      }, undefined, false, launch.controller.signal);
+      }, terminal ? 30_000 : undefined, false, launch.controller.signal);
       if (activeLaunch !== launch) return;
       const warning = String(result.data?.warning || '');
-      status = warning || launchConfirmed;
+      status = warning || (terminal ? 'Terminal created. Refreshing sessions.' : launchConfirmed);
       error = Boolean(warning);
       prompt = '';
       name = '';
@@ -206,7 +216,7 @@
 </script>
 
 <main class="page launch-page" aria-labelledby="launch-title">
-  <h2 id="launch-title">Start Agent</h2>
+  <h2 id="launch-title">{terminal ? 'New Terminal' : 'Start Agent'}</h2>
   <Card>
     <form class="form-stack" onfocusin={closeDirectoryForOtherField} onsubmit={submit}>
       <label for="launch-relay">Computer</label>
@@ -222,11 +232,21 @@
         <p class="hint">New tab in workspace <strong>{targetWorkspace.label}</strong>.{launchWorkspaceSuffix}</p>
       {/if}
 
+      {#if terminalAvailable && agentAvailable}
+        <div class="quick-actions" role="group" aria-label="Session type">
+          <Button type="button" variant="secondary" aria-pressed={!terminal} disabled={submitting} onclick={() => { terminal = false; updateName(); }}>Agent</Button>
+          <Button type="button" variant="secondary" aria-pressed={terminal} disabled={submitting} onclick={() => { terminal = true; updateName(); }}>New Terminal</Button>
+        </div>
+      {/if}
+      {#if !terminal}
       <label for="launch-profile">Agent</label>
       <select id="launch-profile" bind:value={profileId} onchange={updateName} required>
         {#if !profiles.length}<option value="">No agent profiles available</option>{/if}
         {#each profiles as profile (profile.id)}<option value={profile.id}>{profile.label || profile.id}</option>{/each}
       </select>
+      {:else}
+        <p class="hint">Creates a native Herdr shell tab shared with paired devices.</p>
+      {/if}
 
       {#if isHermes}
         <label for="launch-hermes-profile">Hermes profile</label>
@@ -259,10 +279,12 @@
       <label for="launch-name">Name</label>
       <input id="launch-name" bind:value={name} required maxlength="32" pattern={'[a-z][a-z0-9_-]{0,31}'} title="Start with a lowercase letter; use lowercase letters, numbers, underscores, or dashes." placeholder="project-codex" autocomplete="off" />
 
-      <label for="launch-prompt">Initial task <span class="optional">(optional)</span></label>
-      <textarea id="launch-prompt" bind:value={prompt} maxlength="100000" placeholder="Describe the task to start…"></textarea>
-      <p class="hint">{launchTaskHint}</p>
-      <Button type="submit" aria-describedby={atHome ? 'launch-cwd-hint' : undefined} disabled={submitting || readOnly || atHome || connection?.directoryLoading || directoryRelayId !== relayId || !relayId || !profileId || !cwd || !name}>Start Agent</Button>
+      {#if !terminal}
+        <label for="launch-prompt">Initial task <span class="optional">(optional)</span></label>
+        <textarea id="launch-prompt" bind:value={prompt} maxlength="100000" placeholder="Describe the task to start…"></textarea>
+        <p class="hint">{launchTaskHint}</p>
+      {/if}
+      <Button type="submit" aria-describedby={atHome ? 'launch-cwd-hint' : undefined} disabled={submitting || readOnly || atHome || connection?.directoryLoading || directoryRelayId !== relayId || !relayId || (terminal ? !terminalAvailable : !agentAvailable || !profileId) || !cwd || !name}>{terminal ? 'Create Terminal' : 'Start Agent'}</Button>
       {#if status}
         <p class:error class="form-status" role="status">{status}</p>
         <Button type="button" variant="secondary" onclick={viewAgents}>View agents</Button>

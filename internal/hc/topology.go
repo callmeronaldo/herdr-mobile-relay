@@ -61,6 +61,7 @@ func (c *Client) pane(t terminal) herdr.Pane {
 		ID: t.Address, TerminalID: fmt.Sprintf("%s:%d:%d", t.Address, *t.PID, t.CreatedMS),
 		WorkspaceID: t.Labels["herdr.space"], TabID: t.Labels["herdr.tab"],
 		Name: t.Name, Status: "unknown", Cwd: t.Cwd, Revision: revision,
+		MobileLabel: t.Labels[mobileShareLabel],
 	}
 	p.TerminalTurn = t.Turn
 	if t.Turn != nil {

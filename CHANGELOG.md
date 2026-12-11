@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 - Chat-first mobile view with a workspace session drawer, on-demand tool details, incremental Markdown rendering and per-block code copying.
 - C and C++ code highlighting in conversation and file previews.
+- Opt-in ordinary terminal sessions on Herdr TUI and herdr-core: share selected terminals, create shell tabs from the phone, and operate them with the existing terminal controls.
 
 ### Changed
 

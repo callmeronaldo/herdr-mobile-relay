@@ -115,7 +115,8 @@ export function displayName(agent: Partial<Agent>): string {
 }
 
 export function homeAgentLabel(agent: Partial<Agent>): string {
-  return String(agent.name || '').trim() || displayName(agent);
+  const name = String(agent.name || '').trim() || displayName(agent);
+  return agent.shell ? `Terminal: ${name}` : name;
 }
 
 export function agentUpdatedAt(agent: Partial<Agent> | null | undefined): number {

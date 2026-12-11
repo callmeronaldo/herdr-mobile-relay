@@ -9,6 +9,8 @@ commands below.
 ## Available on core
 
 - Agent list and status, and terminal screen reading.
+- Opt-in [ordinary terminal sharing](mobile-app.md#shared-terminals), including
+  creating Core's native shell from the phone.
 - Prompts, including while an agent is waiting for an answer.
 - Key presses, text without Enter, and typed question answers. Typed text must
   be single-line and contain no control characters.
@@ -37,7 +39,7 @@ commands below.
   relay owns the shared Pi extension.
 
 The phone hides actions that core does not support: agent identity renaming;
-tab creation and close; creating and closing workspaces, and worktrees; the Pi
+general tab creation and close; creating and closing workspaces, and worktrees; the Pi
 integration switch; and app deployment. Foreground (Quick Start) core relays
 must be updated manually.
 

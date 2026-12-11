@@ -251,6 +251,7 @@ export interface Agent {
   raw_pane_id: string;
   pane_id: string;
   agent?: string;
+  shell?: boolean;
   name?: string;
   status?: string;
   raw_status?: string;

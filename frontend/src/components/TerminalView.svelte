@@ -181,7 +181,7 @@
       .replaceAll(TERMINAL_SEPARATOR_TOKEN, '────────'),
   );
   const terminalTextMode = $derived.by(() => {
-    const mode = terminalTextInputMode(terminalPlainText);
+    const mode = agent.shell ? null : terminalTextInputMode(terminalPlainText);
     if (mode === 'filter') return mode;
     return null;
   });
@@ -192,7 +192,7 @@
   const inputBlocked = $derived(inputGate.blocked);
   // Literal terminal input is the escape hatch for when the composer cannot send: the agent awaits a structured
   // response or needs inspection, or an earlier terminal send is unconfirmed and must be inspected first.
-  const manualInputOffered = $derived(!readOnly && (Boolean(promptDispatchRestriction(agent)) || inputBlocked));
+  const manualInputOffered = $derived(!readOnly && (agent.shell || Boolean(promptDispatchRestriction(agent)) || inputBlocked));
   const manualInputBusy = $derived(sendingPrompt || keySending || responding.has(agent.pane_id));
   const dispatchBlocked = $derived(responsePending || !terminalTextMode ? promptDispatchRestriction(agent) : '');
   const submitAdapter = $derived<ComposerSubmitAdapter | undefined>(terminalTextMode ? {
@@ -204,7 +204,7 @@
     sentMessage: 'Filter text sent. Select separately using terminal controls.',
     failureMessage: 'Filter text could not be sent.',
   } : undefined);
-  const terminalMenu = $derived(detectTerminalMenu(terminalPlainText));
+  const terminalMenu = $derived(agent.shell ? null : detectTerminalMenu(terminalPlainText));
   const visibleTerminalMenu = $derived(
     !approvalMode
     && !questionMode
@@ -1070,7 +1070,7 @@
     </div>
   </div>
   </div>
-  <TerminalResponseActions {agent} {readOnly} {frame} plainText={terminalPlainText} busy={responding.has(agent.pane_id)} />
+  {#if !agent.shell}<TerminalResponseActions {agent} {readOnly} {frame} plainText={terminalPlainText} busy={responding.has(agent.pane_id)} />{/if}
 
   </div>
   <div class="terminal-bottom">
@@ -1078,6 +1078,9 @@
       bind:loading={manualInputLoading} busy={manualInputBusy} returnFocus={() => manualInputTriggerHost?.querySelector('button')?.focus()} />
     <div hidden={manualInput}>
     {#if !questionMode && !manualInput}<TerminalKeys queue={keyQueue} bind:this={terminalKeys} {agent} {readOnly} blocked={sendingFilter || inputBlocked} bind:sending={keySending} extra={manualInputTrigger} />{/if}
+    {#if agent.shell}
+      {#if !readOnly}<p class="hint">Open Keyboard to type into this terminal. Send Enter separately.</p>{/if}
+    {:else}
     {#key JSON.stringify(targetRefForAgent(agent))}
       <PromptComposer {agent} {frame} {readOnly} dispatchBlocked={manualInput ? 'Check terminal input delivery before sending.' : dispatchBlocked}
         blockExplained={manualInput} attachmentsBlocked={inputLocked}
@@ -1085,6 +1088,7 @@
         placeholder={terminalTextMode ? 'Type filter text…' : 'Type a reply…'}
         submitLabel={terminalTextMode ? 'Send filter text' : 'Send prompt'} />
     {/key}
+    {/if}
     {#if lease.error}<p class="upload-status error" role="alert">{lease.error}</p>{/if}
     {#if historyTruncated}
       <p class="upload-status" role="status">Older terminal history is not shown; this pane response was limited.</p>
@@ -1110,7 +1114,7 @@
       </section>
     {/if}
 
-    {#if !questionMode && !manualInput}<AgentInteraction {agent} {readOnly} responding={responding.has(agent.pane_id)} blocked={inputBlocked} />{/if}
+    {#if !agent.shell && !questionMode && !manualInput}<AgentInteraction {agent} {readOnly} responding={responding.has(agent.pane_id)} blocked={inputBlocked} />{/if}
     </div>
   </div>
 </main>

@@ -139,7 +139,7 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 		s.handleUploadFinish(client, inbound)
 	case "upload_cancel":
 		s.handleUploadCancel(client, inbound)
-	case "workspace_create", "workspace_rename", "workspace_reorder", "workspace_close",
+	case "terminal_create", "workspace_create", "workspace_rename", "workspace_reorder", "workspace_close",
 		"worktree_list", "worktree_create", "worktree_open", "worktree_remove":
 		s.handleTopology(commandCtx, client, inbound, action, auditedWrite, admitted)
 	case "list_directories":

@@ -29,6 +29,7 @@ type AgentState struct {
 	TabOrder                     int                    `json:"tab_order,omitempty"`
 	WorkspaceID                  string                 `json:"workspace_id"`
 	Agent                        string                 `json:"agent"`
+	Shell                        bool                   `json:"shell,omitempty"`
 	Name                         string                 `json:"name"`
 	Status                       string                 `json:"status"`
 	ScreenAttention              string                 `json:"screen_attention,omitempty"`
@@ -649,7 +650,7 @@ func (s *State) commitInventoryLocked(agents []*AgentState, baseRev int64, topol
 
 		pendingTimestamp := false
 		if pending, ok := s.pendingEvents[incoming.PaneID]; ok {
-			if time.Now().Before(pending.expiresAt) &&
+			if !cp.Shell && time.Now().Before(pending.expiresAt) &&
 				eventIdentityMatches(incoming, pending.tabID, pending.workspaceID) {
 				cp.Status = pending.status
 				cp.UpdatedAt = pending.updatedAt
@@ -751,7 +752,7 @@ func paneSessionReplaced(existing, incoming *AgentState) bool {
 	if existing == nil || incoming == nil {
 		return false
 	}
-	if existing.ConversationProcess != incoming.ConversationProcess || existing.ConversationSource != incoming.ConversationSource {
+	if existing.Shell != incoming.Shell || existing.ConversationProcess != incoming.ConversationProcess || existing.ConversationSource != incoming.ConversationSource {
 		return true
 	}
 	for _, identity := range [][2]string{
@@ -804,7 +805,7 @@ func (s *State) CommitEventForSession(
 		}
 		return false
 	}
-	if !eventIdentityMatches(rec.agent, tabID, workspaceID) {
+	if rec.agent.Shell || !eventIdentityMatches(rec.agent, tabID, workspaceID) {
 		return false
 	}
 	s.revCounter++

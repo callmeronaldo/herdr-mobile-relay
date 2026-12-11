@@ -31,7 +31,7 @@ func authorizeAuthenticatedIdentity(identity transport.AuthenticatedIdentity, au
 		return &apiErr
 	}
 	switch action.Operation {
-	case "get_pi_prompt_capability", "send_pi_prompt_unconfirmed", "set_pi_integration", "interrupt_turn":
+	case "get_pi_prompt_capability", "send_pi_prompt_unconfirmed", "set_pi_integration", "interrupt_turn", "terminal_create":
 		if !authenticated || identity.Role != string(protocol.RoleController) {
 			apiErr := protocol.NewApiError(protocol.ErrorReaderDenied, map[string]any{"operation": action.Operation})
 			return &apiErr
@@ -80,6 +80,11 @@ func validateExactPaneTarget(state *coordinator.State, inbound protocol.Inbound,
 		// exact target is now stale.
 		return nil
 	}
+	agent, ok := state.Agent(inbound.PaneID)
+	if ok && agent.Shell && !authenticated {
+		apiErr := protocol.NewApiError(protocol.ErrorReaderDenied, map[string]any{"operation": inbound.Type})
+		return &apiErr
+	}
 	if target == nil {
 		if !authenticated {
 			return nil
@@ -91,10 +96,17 @@ func validateExactPaneTarget(state *coordinator.State, inbound protocol.Inbound,
 		apiErr := protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target.pane_id"})
 		return &apiErr
 	}
-	agent, ok := state.Agent(inbound.PaneID)
 	if !ok {
 		apiErr := protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})
 		return &apiErr
+	}
+	if agent.Shell {
+		switch inbound.Type {
+		case "read_pane", "watch_pane", "pane_applied", "send_terminal_text", "send_keys", "send_secret", "agent_stop", "lease_pane_size", "tab_reorder", "workspace_tree", "workspace_file", "workspace_git_status", "workspace_git_diff", "acknowledge_pane":
+		default:
+			apiErr := protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "type"})
+			return &apiErr
+		}
 	}
 	if !coordinator.TargetMatchesAgent(*target, agent, agent.Generation) {
 		apiErr := protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})

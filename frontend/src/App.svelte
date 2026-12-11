@@ -165,7 +165,8 @@
   const home = $derived($currentView.view === 'agents');
   const agentPage = $derived($currentView.view === 'terminal' || $currentView.view === 'history');
   const launchOffered = $derived([...$connections].some(([id, connection]) =>
-    connection.status === 'connected' && !readOnlyRelayIds.has(id) && connection.capabilities.includes('agent_launch'),
+    connection.status === 'connected' && !readOnlyRelayIds.has(id)
+      && (connection.capabilities.includes('agent_launch') || connection.capabilities.includes('terminal_sessions')),
   ));
   const updateNotice = $derived(settingsLabel !== 'Settings');
   const canFind = $derived(terminalView?.canFind() ?? false);
@@ -183,7 +184,7 @@
     if ($currentView.view === 'launch') return 'Start Agent';
     if ($currentView.view === 'activity') return 'Activity';
     if ($currentView.view === 'activity_detail') return 'Activity';
-    if (activeAgent) return activeAgent.project || displayName(activeAgent);
+    if (activeAgent) return activeAgent.shell ? homeAgentLabel(activeAgent) : activeAgent.project || displayName(activeAgent);
     if ($currentView.view === 'terminal') return 'Terminal';
     return 'Herdr';
   });
@@ -717,7 +718,7 @@
       {#if stopTurnAvailable}
         <Button variant="secondary" disabled={activeTarget ? stoppingTurns[activeTarget] : false} onclick={stopTurn}>Stop turn</Button>
       {/if}
-      <Button variant="secondary" disabled={!activeAgent} onclick={() => leaveMore(() => { focusMore(); manageOpen = true; })}>Manage agent</Button>
+      <Button variant="secondary" disabled={!activeAgent} onclick={() => leaveMore(() => { focusMore(); manageOpen = true; })}>{activeAgent?.shell ? 'Manage terminal' : 'Manage agent'}</Button>
     {:else}
       {#if home && visibleAgents.length}<Button variant="secondary" onclick={() => leaveMore(() => { detailedHome = !detailedHome; })}>{detailedHome ? 'Chat session list' : 'Detailed session overview'}</Button>{/if}
       {#if $currentView.view !== 'workspaces'}<Button variant="secondary" onclick={() => openPage('workspaces')}>Manage workspaces</Button>{/if}
