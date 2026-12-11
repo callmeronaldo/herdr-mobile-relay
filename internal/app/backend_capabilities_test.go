@@ -31,6 +31,23 @@ func TestCoreBackendCapabilities(t *testing.T) {
 	}
 }
 
+func TestSharedTerminalCapabilities(t *testing.T) {
+	s := testServer()
+	s.cfg.Backend = "hc"
+	status := hc.New("/nonexistent/core.sock").CapabilityStatus()
+	if slices.Contains(s.effectiveCapabilitiesFor(status), "terminal_sessions") {
+		t.Fatal("terminal sharing was enabled by default")
+	}
+	s.cfg.TerminalSessions = true
+	if !slices.Contains(s.effectiveCapabilitiesFor(status), "terminal_sessions") {
+		t.Fatal("Core did not advertise opted-in terminal sharing")
+	}
+	s.cfg.Backend = "rex"
+	if slices.Contains(s.effectiveCapabilitiesFor(status), "terminal_sessions") {
+		t.Fatal("unsupported backend advertised terminal sharing")
+	}
+}
+
 func TestRexDoesNotAdvertiseStopTurn(t *testing.T) {
 	s := testServer()
 	s.cfg.Backend = "rex"

@@ -39,6 +39,7 @@ type Poller struct {
 	enrich             func(context.Context, []*AgentState)
 	hostname           string
 	eventStatuses      bool
+	terminalSessions   bool
 	topologyRetries    int
 	// Owned by the polling goroutine; event commits must not reset it.
 	pollRetryFailures   int
@@ -89,6 +90,10 @@ func (p *Poller) SetEventStatuses(enabled bool) {
 
 func (p *Poller) EventStatuses() bool {
 	return p.eventStatuses
+}
+
+func (p *Poller) SetTerminalSessions(enabled bool) {
+	p.terminalSessions = enabled
 }
 
 func (p *Poller) SetEnrich(fn func(context.Context, []*AgentState)) {
@@ -193,7 +198,7 @@ func (p *Poller) poll(ctx context.Context) {
 		agentPanes = inv.Panes
 	}
 	hydrateWorkspaceCwds(topology.Workspaces, topology.Tabs, topology.Panes)
-	agents := p.agentsFromTopology(agentPanes, topology.Tabs)
+	agents := p.agentsFromTopology(p.sessionPanes(agentPanes, topology), topology.Tabs)
 
 	if p.enrich != nil {
 		p.enrich(ctx, agents)
@@ -265,6 +270,7 @@ func (p *Poller) agentsFromTopology(panes []herdr.Pane, tabs []herdr.Tab) []*Age
 			TabOrder:        tabOrderByID[pane.TabID],
 			WorkspaceID:     pane.WorkspaceID,
 			Agent:           pane.Agent,
+			Shell:           pane.Agent == "" && p.terminalSessions,
 			Name:            pane.Name,
 			Status:          pane.Status,
 			Focused:         pane.Focused,
@@ -370,7 +376,20 @@ func (p *Poller) commitEventTopology(ctx context.Context, topology herdr.Topolog
 		p.Wake()
 		return
 	}
-	agents := p.agentsFromTopology(inventory.Panes, topology.Tabs)
+	if p.terminalSessions {
+		// Tab sharing is a local choice. Do not rely on a cached event label
+		// after a missed event or after the tab has been renamed.
+		topology.Panes, err = p.client.PaneList(ctx)
+		if err != nil {
+			topology.Panes = nil
+		}
+		if tabs, err := p.client.TabList(ctx); err == nil {
+			topology.Tabs = tabs
+		} else {
+			topology.Panes = nil
+		}
+	}
+	agents := p.agentsFromTopology(p.sessionPanes(inventory.Panes, topology), topology.Tabs)
 	if p.enrich != nil {
 		p.enrich(ctx, agents)
 	}

@@ -16,6 +16,7 @@ import (
 const (
 	adoptionTimeout  = 5 * time.Second
 	launchCheckDelay = 250 * time.Millisecond
+	mobileShareLabel = "herdr.mobile-relay"
 )
 
 func (c *Client) nameAdoptedTab(tabID, name string) {
@@ -97,11 +98,26 @@ func launchID(prefix string) string {
 }
 
 func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, workspaceID, tabID string, waitReady bool) (*herdr.Pane, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	if len(argv) == 0 || !filepath.IsAbs(argv[0]) || !filepath.IsAbs(cwd) {
 		return nil, false, errors.New("launch requires an absolute executable and cwd")
 	}
+	return c.launchTerminal(ctx, argv, cwd, name, workspaceID, tabID, waitReady)
+}
+
+func (c *Client) CreateShell(ctx context.Context, workspaceID, cwd, name string) (*herdr.CreateResult, error) {
+	if !filepath.IsAbs(cwd) || name == "" {
+		return nil, errors.New("terminal creation requires an absolute cwd and name")
+	}
+	pane, _, err := c.launchTerminal(ctx, nil, cwd, name, workspaceID, "", false)
+	if err != nil {
+		return nil, err
+	}
+	return &herdr.CreateResult{PaneID: pane.ID, TabID: pane.TabID, WorkspaceID: pane.WorkspaceID}, nil
+}
+
+func (c *Client) launchTerminal(ctx context.Context, argv []string, cwd, name, workspaceID, tabID string, waitReady bool) (*herdr.Pane, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	if workspaceID == "" || workspaceID == "core" || strings.Contains(workspaceID, "/") {
 		workspaceID = launchID("sp")
 	}
@@ -109,14 +125,21 @@ func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, w
 	if !reuseTab {
 		tabID = launchID("tb")
 	}
+	labels := map[string]string{"herdr.space": workspaceID, "herdr.tab": tabID}
 	params := map[string]any{
-		"argv": argv, "cwd": cwd, "name": name,
-		"labels": map[string]string{"herdr.space": workspaceID, "herdr.tab": tabID},
-		"keep":   true, "no_parent": true, "wait": false,
+		"cwd": cwd, "name": name, "labels": labels,
+		"keep": true, "no_parent": true, "wait": false,
+	}
+	if len(argv) > 0 {
+		params["argv"] = argv
+	} else {
+		// Without argv, Core starts its configured local shell. The native
+		// label keeps explicit sharing available before desktop tab adoption.
+		labels[mobileShareLabel] = "[mobile] " + name
 	}
 	// A shared connection prevents applying one Core's PATH to a replacement Core.
 	raw, err := c.withConnection(ctx, func(call coreCall) (json.RawMessage, error) {
-		if filepath.Base(argv[0]) == "pi" {
+		if len(argv) > 0 && filepath.Base(argv[0]) == "pi" {
 			env, err := c.piEnvironment(call)
 			if err != nil {
 				return nil, err

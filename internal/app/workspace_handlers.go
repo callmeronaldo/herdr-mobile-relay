@@ -17,6 +17,11 @@ func (s *Server) handleTopology(commandCtx context.Context, client *transport.Cl
 	// block the hub's global ordered ingress.
 	result := s.dispatcher.HandleTopologyAdmitted(commandCtx, admitted, func(handlerCtx context.Context) *coordinator.CommandResult {
 		switch action {
+		case "terminal_create":
+			if !s.cfg.SharedTerminals() {
+				return &coordinator.CommandResult{RequestID: inbound.RequestID, Action: action, Phase: "failed", Error: "Terminal sessions are not enabled on this relay"}
+			}
+			return s.dispatcher.HandleTerminalCreate(handlerCtx, inbound.RequestID, inbound.WorkspaceID, inbound.Cwd, inbound.Name)
 		case "workspace_create":
 			return s.dispatcher.HandleWorkspaceCreate(handlerCtx, inbound.RequestID, inbound.Cwd, inbound.Label)
 		case "workspace_rename":

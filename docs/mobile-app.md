@@ -267,8 +267,8 @@ the home screen.
 
 The workspace cards come from Herdr's complete workspace inventory rather than
 being inferred from active agents. A workspace therefore remains visible when
-it contains only a shell or no running agent; the phone does not expose that
-shell as a generic terminal.
+it contains only a shell or no running agent. Ordinary terminal sharing is off
+by default; see [Shared terminals](#shared-terminals).
 
 Open **More → Manage workspaces** to:
 
@@ -372,6 +372,39 @@ on the relay's first confirmed update; older phones can show the choices but
 keep their usual dismissal delay. Updating only the phone does not enable the
 probe on an older relay. To disable it, set `HERDR_RELAY_IDLE_QUESTION_PROBE=0`
 in the relay's environment and restart it.
+
+## Shared terminals
+
+The Herdr TUI and herdr-core relays can share ordinary terminals without
+launching an agent. On the computer, add `HERDR_RELAY_TERMINALS=1` to the
+relay's environment file (`relay/.env` in a checkout, or the installed
+service's `relay.env`) and restart that relay. Rex is not supported.
+
+- To share an existing tab, give it a label beginning with `[mobile] `, for
+  example `[mobile] shell`. All non-agent panes in a shared tab are visible to
+  paired devices. Do not share tabs containing private output, setup links,
+  or other secrets. Core also supports a per-terminal label, including when
+  herdr-app is not running: `hc label <terminal-id> 'herdr.mobile-relay=[mobile] shell'`.
+- On the phone, open the **＋** launch form, choose **New Terminal**, and select
+  the working directory and name. From **Manage workspaces → Start Agent** the
+  same form creates a terminal tab in that workspace instead. Without a selected
+  workspace, a new workspace is created. The computer keeps its current focus.
+  Core creates its configured native shell and labels that terminal for sharing,
+  without relying on desktop adoption of the new tab.
+- Open a **Terminal:** session from the session list. Use **Keyboard** to send
+  literal text and press Enter separately. Close the keyboard to access special
+  keys; **More → Manage terminal → Close Terminal** closes the native pane.
+  Closing the phone view leaves the pane running.
+
+Paired controllers can operate these terminals; paired readers can only observe
+output. Shell access carries the permissions of the host user and is not
+sandboxed to the selected working directory. Only enable this on computers and
+for paired devices you trust. To stop sharing an existing tab, remove its
+`[mobile] ` prefix; for a Core terminal with a per-terminal sharing label,
+remove it using `hc label <terminal-id> herdr.mobile-relay=`. Both sharing
+markers must be absent if both were set. The terminal disappears from the
+phone on the next inventory refresh. To disable the feature completely, remove the environment setting or
+set it to `0` and restart the relay. The desktop terminals remain open.
 
 ## Mobile terminal
 

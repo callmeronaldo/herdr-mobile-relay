@@ -98,7 +98,8 @@ Tested with herdr-core **0.1.18** and herdr-app **0.1.13** (also **0.1.12**).
   Qoder, agy, Grok and Kimi, with the session setup described in the guide.
 - Cursor and Hermes need a newer Herdr core/app to report status; they appear
   once Herdr recognises them.
-- Not yet: colour, creating/closing workspaces and tabs, worktrees, or phone-driven updates.
+- Opt-in [ordinary terminal sharing](docs/mobile-app.md#shared-terminals), including new native shell tabs.
+- Not yet: colour, general workspace/tab management, worktrees, or phone-driven updates.
 
 If you use the Herdr TUI, the setup menu above sets up the TUI relay, the core
 relay, or both, and each QR says which computer it adds. Without the TUI,
