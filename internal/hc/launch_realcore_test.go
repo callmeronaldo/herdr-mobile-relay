@@ -3,7 +3,11 @@ package hc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +100,181 @@ func TestLaunchLayoutRealCore(t *testing.T) {
 	}
 	if err := c.StopPane(t.Context(), replacement.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPiLaunchFindsNodeRealCore(t *testing.T) {
+	var cwd, agent, received, shellMarker string
+	socket, _ := hctest.StartCore(t, func(root string, env []string) []string {
+		cwd = root
+		tools := filepath.Join(root, "tools")
+		nodeDir := filepath.Join(root, "home", ".nvm", "current", "bin")
+		for _, dir := range []string{tools, nodeDir, filepath.Join(root, "agents")} {
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"ls", "sort", "tail", "sleep"} {
+			path, err := exec.LookPath(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		received = filepath.Join(root, "received")
+		shellMarker = filepath.Join(root, "shell-profile-ran")
+		bashEnv := filepath.Join(root, "bash-env")
+		if err := os.WriteFile(bashEnv, []byte("printf ran > '"+shellMarker+"'\nPATH=/invalid\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		node := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo v22.19.0; exit; fi\nprintf '\\033]7501;state=idle:app=pi\\007'\nIFS= read -r line\nprintf '%s' \"$line\" > '" + received + "'\nexec sleep 120\n"
+		if err := os.WriteFile(filepath.Join(nodeDir, "node"), []byte(node), 0700); err != nil {
+			t.Fatal(err)
+		}
+		agent = filepath.Join(root, "agents", "pi")
+		if err := os.WriteFile(agent, []byte("#!/usr/bin/env node\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		filtered := env[:0]
+		for _, value := range env {
+			if !strings.HasPrefix(value, "PATH=") && !strings.HasPrefix(value, "NVM_DIR=") && !strings.HasPrefix(value, "BASH_ENV=") {
+				filtered = append(filtered, value)
+			}
+		}
+		return append(filtered, "PATH="+tools, "BASH_ENV="+bashEnv)
+	})
+	client := New(socket)
+	script, err := filepath.Abs("../../relay/common.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetNodeLookupScript(script)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	for _, withPrompt := range []bool{false, true} {
+		pane, ready, err := client.LaunchTerminal(ctx, []string{agent}, cwd, "pi-fixture", "", "", withPrompt)
+		if err != nil || pane == nil || (withPrompt && !ready) {
+			t.Fatalf("withPrompt=%t: pane=%+v ready=%t err=%v", withPrompt, pane, ready, err)
+		}
+		if withPrompt {
+			if err := client.Prompt(ctx, pane.ID, "hello"); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				data, err := os.ReadFile(received)
+				if err == nil && string(data) == "hello" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("prompt was not received: %q (%v)", data, err)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		if err := client.StopPane(ctx, pane.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := client.call(ctx, "machine.exec", map[string]any{"argv": []string{"/bin/bash", "-c", "command -v node >/dev/null"}, "env": map[string]string{"BASH_ENV": ""}})
+	var check struct {
+		Code *int `json:"code"`
+	}
+	if err != nil || json.Unmarshal(raw, &check) != nil || check.Code == nil || *check.Code != 1 {
+		t.Fatalf("Core PATH changed: %s, %v", raw, err)
+	}
+	if _, err := os.Stat(shellMarker); !os.IsNotExist(err) {
+		t.Fatalf("probe sourced BASH_ENV: %v", err)
+	}
+}
+
+func TestRealPiLaunchFindsNode(t *testing.T) {
+	pi, err := exec.LookPath("pi")
+	if err != nil {
+		t.Skip("pi is not on PATH")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not on PATH")
+	}
+	var cwd string
+	socket, _ := hctest.StartCore(t, func(root string, env []string) []string {
+		cwd = root
+		tools := filepath.Join(root, "tools")
+		nodeDir := filepath.Join(root, "home", ".nvm", "current", "bin")
+		for _, dir := range []string{tools, nodeDir} {
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"ls", "sort", "tail", "git", "sh", "bash", "dirname", "uname", "stty"} {
+			if path, err := exec.LookPath(name); err == nil {
+				if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := os.Symlink(node, filepath.Join(nodeDir, "node")); err != nil {
+			t.Fatal(err)
+		}
+		filtered := env[:0]
+		for _, value := range env {
+			if !strings.HasPrefix(value, "PATH=") && !strings.HasPrefix(value, "NVM_DIR=") && !strings.HasPrefix(value, "PI_") {
+				filtered = append(filtered, value)
+			}
+		}
+		return append(filtered, "PATH="+tools, "PI_CODING_AGENT_DIR="+filepath.Join(root, "pi"), "PI_OFFLINE=1", "PI_TELEMETRY=0")
+	})
+	client := New(socket)
+	script, err := filepath.Abs("../../relay/common.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.SetNodeLookupScript(script)
+	for _, waitReady := range []bool{false, true} {
+		name := "without-prompt"
+		if waitReady {
+			name = "ready-for-prompt"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			pane, ready, err := client.LaunchTerminal(ctx, []string{pi, "--offline", "--no-mcp", "--no-approve", "--no-context-files"}, cwd, "real-pi", "", "", waitReady)
+			if pane != nil {
+				t.Cleanup(func() { _ = client.StopPane(context.Background(), pane.ID) })
+			}
+			if err != nil || pane == nil || (waitReady && !ready) {
+				t.Fatalf("Pi launch = %+v, %t, %v", pane, ready, err)
+			}
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				observed, err := client.PaneGet(ctx, pane.ID)
+				if err == nil && observed.Agent == "pi" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("Pi identity = %+v, %v", observed, err)
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestLaunchEarlyExitRealCore(t *testing.T) {
+	var cwd string
+	socket, _ := hctest.StartCore(t, func(root string, env []string) []string { cwd = root; return env })
+	client := New(socket)
+	for _, waitReady := range []bool{false, true} {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		pane, ready, err := client.LaunchTerminal(ctx, []string{"/bin/sh", "-c", "exit 127"}, cwd, "exit-fixture", "", "", waitReady)
+		cancel()
+		var exited *herdr.AgentExitedError
+		if pane == nil || pane.ID == "" || ready || !errors.As(err, &exited) || exited.ExitCode == nil || *exited.ExitCode != 127 {
+			t.Fatalf("waitReady=%t: pane=%+v ready=%t err=%v", waitReady, pane, ready, err)
+		}
 	}
 }
 

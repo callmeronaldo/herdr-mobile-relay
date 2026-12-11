@@ -157,7 +157,7 @@ func TestToolProjectionFitsFrontendLimits(t *testing.T) {
 	}
 }
 
-func TestSnapshotAppendGrowthAvoidsCapturedRangeRehash(t *testing.T) {
+func TestSnapshotAppendGrowthValidatesCapturedRange(t *testing.T) {
 	reader, home := testReader(t)
 	path := filepath.Join(home, ".claude", "projects", "-work", testSessionID+".jsonl")
 	writeRows(t, path,
@@ -183,6 +183,10 @@ func TestSnapshotAppendGrowthAvoidsCapturedRangeRehash(t *testing.T) {
 	if snapshot.State != BrowseReady || snapshot.Mode != BrowseSnapshot {
 		t.Fatalf("snapshot page = %#v", snapshot)
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var observed int64
 	setBrowserObserver(browser, "source_read", func(observation browserObservation) {
 		bytes := observation.bytes
@@ -194,17 +198,19 @@ func TestSnapshotAppendGrowthAvoidsCapturedRangeRehash(t *testing.T) {
 	if snapshot.NextCursor == "" {
 		t.Fatal("snapshot page has no continuation")
 	}
-	if _, err := browser.ReadPage(context.Background(), BrowseRequest{Scope: scope, Cursor: snapshot.NextCursor, Limit: 1}); err != nil {
-		t.Fatal(err)
+	page, err := browser.ReadPage(context.Background(), BrowseRequest{Scope: scope, Cursor: snapshot.NextCursor, Limit: 1})
+	if err != nil || page.State != BrowseReady || len(page.Entries) != 1 {
+		t.Fatalf("snapshot after append = %#v, err = %v", page, err)
 	}
 	if err := appendRows(path, map[string]any{"type": "user", "uuid": "u3", "message": map[string]any{"content": "appended again"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := browser.ReadPage(context.Background(), BrowseRequest{Scope: scope, Cursor: snapshot.NextCursor, Limit: 1}); err != nil {
-		t.Fatal(err)
+	page, err = browser.ReadPage(context.Background(), BrowseRequest{Scope: scope, Cursor: snapshot.NextCursor, Limit: 1})
+	if err != nil || page.State != BrowseReady || len(page.Entries) != 1 {
+		t.Fatalf("snapshot after second append = %#v, err = %v", page, err)
 	}
-	if observed != 0 {
-		t.Fatalf("append validation rehashed %d captured source bytes", observed)
+	if observed != 2*info.Size() {
+		t.Fatalf("append validation read %d captured source bytes, want %d", observed, 2*info.Size())
 	}
 }
 

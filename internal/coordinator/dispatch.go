@@ -907,6 +907,11 @@ func (d *Dispatcher) failErr(requestID, action, paneID string, err error) *Comma
 		public = "Command may have executed; review the agent before retrying"
 	case failureNotStarted:
 		public = notSentRetrySafe
+	case failureOther:
+		var exited *herdr.AgentExitedError
+		if errors.As(err, &exited) {
+			public = exited.Error()
+		}
 	}
 	if phase == "dispatched_unknown" {
 		data = uncertainOutcomeData()

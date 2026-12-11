@@ -14,11 +14,19 @@ import (
 	"time"
 
 	"github.com/0cv/herdr-mobile-relay/internal/agentkind"
+	"golang.org/x/crypto/blake2b"
 )
 
 const (
 	jobSourceChangedMessage = "The conversation source changed while it was being prepared."
 	jobNoInterestMessage    = "History preparation paused because no client is waiting for it."
+	maxSingleFileChecks     = 2
+	singleFileCheckTimeout  = 15 * time.Second
+)
+
+var (
+	errSnapshotValidationBusy    = errors.New("conversation snapshot validation is busy")
+	errSnapshotValidationTimeout = errors.New("conversation snapshot validation timed out")
 )
 
 type expiredJob struct {
@@ -725,36 +733,56 @@ func (b *Browser) validateSnapshotJob(ctx context.Context, job *browseJob, sourc
 	if err != nil || currentRevision != source.revision {
 		return errors.New("conversation source changed")
 	}
+	if chainContextID == "" {
+		return b.validateSingleFileSnapshot(ctx, source, expectedDigest)
+	}
 	if info.Size() == validatedSize && info.ModTime().UnixNano() == validatedModTime &&
 		(validatedChangeToken == "" || fileChangeToken(info) == validatedChangeToken) {
 		return nil
 	}
-	if chainContextID != "" && info.Size() >= source.end {
+	if info.Size() >= source.end {
 		return b.validateChainSnapshotJob(ctx, job, source, info, expectedDigest, foregroundBudget)
 	}
-	if info.Size() > validatedSize && info.Size() >= source.end {
-		job.mu.Lock()
-		job.validatedSize = info.Size()
-		job.validatedModTime = info.ModTime().UnixNano()
-		job.mu.Unlock()
-		return nil
+	return errors.New("conversation source changed")
+}
+
+func (b *Browser) validateSingleFileSnapshot(ctx context.Context, source fileSource, expectedDigest string) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if foregroundBudget != nil && !foregroundBudget.takeValidation(source.end) {
-		return errClaudeChainValidationPending
+	select {
+	case <-b.ctx.Done():
+		return b.ctx.Err()
+	case b.singleFileChecks <- struct{}{}:
+		defer func() { <-b.singleFileChecks }()
+	default:
+		return errSnapshotValidationBusy
 	}
+	validationCtx, cancel := context.WithTimeout(ctx, singleFileCheckTimeout)
+	defer cancel()
 	b.observeRangeRead(source.end)
-	digest, err := fileRangeDigestObserved(ctx, source.file, 0, source.end, nil, func(bytes int64) error {
+	digest, err := fileContentDigest(validationCtx, source.file, 0, source.end, func() error {
+		return b.ctx.Err()
+	}, func(bytes int64) error {
 		b.observeValidationPhysicalRead(bytes)
 		return nil
 	})
+	if err == nil {
+		err = validationCtx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return errSnapshotValidationTimeout
+	}
 	if err != nil {
 		return err
 	}
-	if digest != expectedDigest {
+	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	if hex.EncodeToString(digest[:]) != expectedDigest {
 		return errors.New("conversation source changed")
 	}
-	recordValidatedSource(job, info)
-	return nil
+	return validateSnapshotSource(source)
 }
 
 func (b *Browser) validateChainSnapshotJob(ctx context.Context, job *browseJob, source fileSource, info os.FileInfo, expectedDigest string, foregroundBudget *claudeChainForegroundBudget) error {
@@ -893,7 +921,16 @@ func (b *Browser) captureJobSource(job *browseJob) (jobCapture, bool) {
 }
 
 func (b *Browser) scanJobRecords(job *browseJob, file *os.File) (jobScan, bool) {
+	// Claude chains share SHA-256 digests with their range evidence.
 	scanDigest := sha256.New()
+	if job.chainContextID == "" {
+		var err error
+		scanDigest, err = blake2b.New256(nil)
+		if err != nil {
+			b.failJob(job, "index_failed", "History preparation could not verify the source.", true)
+			return jobScan{}, false
+		}
+	}
 	records, err := NewJSONLRecordReader(b.ctx, file, 0, job.source.end, b.options.MaxRecordBytes, func(progress JSONLRecordProgress) {
 		job.mu.Lock()
 		job.scannedBytes = progress.ScannedBytes
@@ -990,12 +1027,21 @@ func (b *Browser) verifyJobSource(job *browseJob, captured jobCapture, firstDige
 		return "", false
 	}
 	b.observe(browserObservation{kind: "source_read", bytes: job.source.end})
-	secondDigest, digestErr := fileRangeDigestObserved(b.ctx, captured.file, 0, job.source.end, func() error {
+	checkpoint := func() error {
 		if !b.jobHasInterest(job) {
 			return errJSONLCheckpoint
 		}
 		return nil
-	}, b.observeBackgroundRead)
+	}
+	var secondDigest string
+	var digestErr error
+	if chainDigest {
+		secondDigest, digestErr = fileRangeDigestObserved(b.ctx, captured.file, 0, job.source.end, checkpoint, b.observeBackgroundRead)
+	} else {
+		var digest [32]byte
+		digest, digestErr = fileContentDigest(b.ctx, captured.file, 0, job.source.end, checkpoint, b.observeBackgroundRead)
+		secondDigest = hex.EncodeToString(digest[:])
+	}
 	if errors.Is(digestErr, errJSONLCheckpoint) {
 		b.failJobNoInterest(job)
 		return "", false

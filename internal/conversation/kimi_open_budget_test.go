@@ -38,7 +38,11 @@ func TestKimiOpeningProjectionWorkBudget(t *testing.T) {
 	})
 	read := func(cursor string) BrowsePage {
 		t.Helper()
-		page, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Limit: 24, Cursor: cursor})
+		limit := 24
+		if cursor != "" {
+			limit = maxPageSize
+		}
+		page, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Limit: limit, Cursor: cursor})
 		if err != nil || !page.Available || page.Error != nil || page.ReasonCode != "" {
 			t.Fatalf("page=%+v err=%v", page, err)
 		}
@@ -51,12 +55,13 @@ func TestKimiOpeningProjectionWorkBudget(t *testing.T) {
 	}
 	acquired = 0
 	warm := read("")
-	if warm.Entries[0].ID != first.Entries[0].ID || acquired != 0 || projections != 1 {
-		t.Fatalf("warm repeated preparation: bytes=%d projections=%d", acquired, projections)
+	if warm.Entries[0].ID != first.Entries[0].ID || acquired != int64(wire.Len()) || projections != 1 {
+		t.Fatalf("warm verification: bytes=%d projections=%d", acquired, projections)
 	}
 	seen := map[string]bool{}
 	last := count
 	page := warm
+	reads := int64(1)
 	for {
 		for i := len(page.Entries) - 1; i >= 0; i-- {
 			entry := page.Entries[i]
@@ -73,12 +78,14 @@ func TestKimiOpeningProjectionWorkBudget(t *testing.T) {
 			t.Fatal("missing cursor")
 		}
 		page = read(page.NextCursor)
+		reads++
 	}
-	if last != 0 || len(seen) != count || acquired != 0 || projections != 1 {
-		t.Fatalf("paging repeated preparation: remaining=%d seen=%d bytes=%d projections=%d", last, len(seen), acquired, projections)
+	if last != 0 || len(seen) != count || acquired != reads*int64(wire.Len()) || projections != 1 {
+		t.Fatalf("paging verification: remaining=%d seen=%d bytes=%d projections=%d", last, len(seen), acquired, projections)
 	}
-	t.Logf("cold verified Kimi preparation: %d journal bytes, 1 replay; warm opening and %d older entries: %d journal bytes, 0 replays; wire page: 24 entries", coldBytes, count-24, acquired)
+	t.Logf("cold Kimi preparation: %d bytes, 1 replay; %d verified pages: %d bytes, 0 replays", coldBytes, reads, acquired)
 
+	acquired = 0
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -90,8 +97,14 @@ func TestKimiOpeningProjectionWorkBudget(t *testing.T) {
 	if err := os.Chtimes(path, time.Now(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser.kimiProjection.modified = info.ModTime().UnixNano()
+	browser.kimiProjection.changed = fileChangeToken(info)
 	changed := read("")
-	if projections != 2 || acquired != int64(len(rewritten)) || changed.SourceRevision == first.SourceRevision {
+	if projections != 2 || acquired != 2*int64(len(rewritten)) || changed.SourceRevision == first.SourceRevision {
 		t.Fatal("same-size restored-mtime rewrite reused a stale projection")
 	}
 	stale, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Limit: 24, Cursor: first.NextCursor})

@@ -3,10 +3,12 @@ package conversation
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/0cv/herdr-mobile-relay/internal/agentkind"
+	"golang.org/x/crypto/blake2b"
 )
 
 func (r *Reader) ChangeToken(ctx context.Context, scope BrowseScope) (string, error) {
@@ -51,8 +53,41 @@ func (r *Reader) ChangeToken(ctx context.Context, scope BrowseScope) (string, er
 		return "", err
 	}
 	defer source.close()
+	if kind == agentkind.Pi {
+		return recordedFileChangeToken(ctx, source, max(0, source.end-defaultRecentBytes))
+	}
 	fmt.Fprintln(digest, location.Path, source.revision, source.end, source.info.ModTime().UnixNano(), fileChangeToken(source.info))
 	return fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+func recordedFileChangeToken(ctx context.Context, source fileSource, start int64) (string, error) {
+	content, err := fileContentDigest(ctx, source.file, start, source.end, nil, nil)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.New()
+	fmt.Fprintln(digest, source.path, source.revision, source.end, source.info.ModTime().UnixNano(), fileChangeToken(source.info))
+	_, _ = digest.Write(content[:])
+	return fmt.Sprintf("%x", digest.Sum(nil)), nil
+}
+
+func fileContentDigest(ctx context.Context, file *os.File, start, end int64, checkpoint func() error, observe func(int64) error) ([32]byte, error) {
+	var result [32]byte
+	if file == nil {
+		return result, errors.New("conversation source is closed")
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
+	digest, err := blake2b.New256(nil)
+	if err != nil {
+		return result, err
+	}
+	if err := writeFileRangeObserved(ctx, file, start, end, digest, checkpoint, observe); err != nil {
+		return result, err
+	}
+	copy(result[:], digest.Sum(nil))
+	return result, nil
 }
 
 func sqliteChangeToken(databases []string) string {
