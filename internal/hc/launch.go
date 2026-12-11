@@ -13,7 +13,10 @@ import (
 	"github.com/0cv/herdr-mobile-relay/internal/herdr"
 )
 
-const adoptionTimeout = 5 * time.Second
+const (
+	adoptionTimeout  = 5 * time.Second
+	launchCheckDelay = 250 * time.Millisecond
+)
 
 func (c *Client) nameAdoptedTab(tabID, name string) {
 	_ = pollAdoption(context.Background(), time.Minute, func(ctx context.Context) error {
@@ -106,10 +109,23 @@ func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, w
 	if !reuseTab {
 		tabID = launchID("tb")
 	}
-	raw, err := c.call(ctx, "terminal.run", map[string]any{
+	params := map[string]any{
 		"argv": argv, "cwd": cwd, "name": name,
 		"labels": map[string]string{"herdr.space": workspaceID, "herdr.tab": tabID},
 		"keep":   true, "no_parent": true, "wait": false,
+	}
+	// A shared connection prevents applying one Core's PATH to a replacement Core.
+	raw, err := c.withConnection(ctx, func(call coreCall) (json.RawMessage, error) {
+		if filepath.Base(argv[0]) == "pi" {
+			env, err := c.piEnvironment(call)
+			if err != nil {
+				return nil, err
+			}
+			if len(env) > 0 {
+				params["env"] = env
+			}
+		}
+		return call("terminal.run", params)
 	})
 	if err != nil {
 		return nil, false, err
@@ -119,9 +135,30 @@ func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, w
 		return nil, false, errors.Join(herdr.ErrDispatchedUnknown, err)
 	}
 	if !launched.listed() {
+		if launched.State == "finished" && launched.Address != "" && !strings.Contains(launched.Address, "/") {
+			pane := &herdr.Pane{ID: launched.Address, Name: name, Cwd: cwd, WorkspaceID: workspaceID, TabID: tabID}
+			return pane, false, &herdr.AgentExitedError{ExitCode: launched.ExitCode}
+		}
 		return nil, false, errors.Join(herdr.ErrDispatchedUnknown, errors.New("launched terminal is not live"))
 	}
 	pane := c.pane(launched)
+	if !waitReady {
+		// shortcut: later exits may still look started; use Core readiness if it becomes available for all agents.
+		timer := time.NewTimer(launchCheckDelay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return &pane, false, errors.Join(herdr.ErrDispatchedUnknown, ctx.Err())
+		case <-timer.C:
+		}
+		if _, err := c.launchStatus(ctx, launched); err != nil {
+			var exited *herdr.AgentExitedError
+			if errors.As(err, &exited) {
+				return &pane, false, err
+			}
+			return &pane, false, errors.Join(herdr.ErrDispatchedUnknown, err)
+		}
+	}
 	if reuseTab {
 		_ = c.waitForAdoption(ctx, tabID, pane.ID)
 	} else if name != "" {
@@ -133,15 +170,15 @@ func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, w
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		raw, err := c.terminalCall(ctx, "terminal.get", pane.ID, map[string]any{})
+		ready, err := c.launchStatus(ctx, launched)
 		if err != nil {
+			var exited *herdr.AgentExitedError
+			if errors.As(err, &exited) {
+				return &pane, false, err
+			}
 			return &pane, false, nil
 		}
-		var current terminal
-		if json.Unmarshal(raw, &current) != nil || !current.listed() || c.pane(current).TerminalID != pane.TerminalID {
-			return &pane, false, nil
-		}
-		if current.Reported && current.Status != nil && current.Status.State == "idle" {
+		if ready {
 			return &pane, true, nil
 		}
 		select {
@@ -150,4 +187,25 @@ func (c *Client) LaunchTerminal(ctx context.Context, argv []string, cwd, name, w
 		case <-ticker.C:
 		}
 	}
+}
+
+func (c *Client) launchStatus(ctx context.Context, launched terminal) (bool, error) {
+	raw, err := c.terminalCall(ctx, "terminal.get", launched.Address, map[string]any{})
+	if err != nil {
+		return false, err
+	}
+	var current terminal
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return false, err
+	}
+	if current.Address != launched.Address || current.CreatedMS != launched.CreatedMS || current.PID == nil || *current.PID != *launched.PID {
+		return false, errors.New("launched terminal identity changed")
+	}
+	if current.State == "finished" {
+		return false, &herdr.AgentExitedError{ExitCode: current.ExitCode}
+	}
+	if !current.listed() {
+		return false, errors.New("launched terminal is not live")
+	}
+	return current.Reported && current.Status != nil && current.Status.State == "idle", nil
 }

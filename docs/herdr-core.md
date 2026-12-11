@@ -23,7 +23,8 @@ commands below.
   New tabs receive the requested name if herdr.app adopts them within a minute;
   otherwise the agent still starts, with an unnamed tab.
   Initial prompts wait for reported idle status; otherwise launch completes with
-  a warning and leaves the prompt unsent.
+  a warning and leaves the prompt unsent. A short startup check reports early
+  terminal exits instead of claiming that the agent started.
 - Rename and reorder tabs and workspaces in herdr-app. These actions can be
   refused when the desktop changed the layout at the same moment; try again.
 - Pane size leasing (Resize Session). The phone's size applies to the shared
@@ -103,6 +104,18 @@ fi
 ## Configuration and isolation
 
 Core passes the environment of whoever started it to every terminal it runs.
+Explicit agent commands do not load an interactive shell profile. If Core cannot
+find `node`, the relay looks in the usual version-manager directories for Node 22
+or newer and adds the discovered directory to that Pi launch's `PATH`. It leaves
+Core's environment and other terminals unchanged. Pi may require a newer Node
+version; install a compatible runtime if the agent still exits during startup.
+
+If no suitable runtime is found, put it on Core's `PATH`. Use
+`hc server restart --help` to check whether your Core supports `--fresh`; when
+it does, a restart from a terminal outside Herdr can take that terminal's
+environment for new sessions. Check active sessions and the environment,
+including credentials, before restarting.
+
 If started from a Herdr TUI pane, every core terminal inherits that pane's
 `HERDR_PANE_ID`, `HERDR_SOCKET_PATH`, `HERDR_TAB_ID` and `HERDR_WORKSPACE_ID`,
 which are stale and meaningless there.

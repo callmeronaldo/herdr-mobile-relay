@@ -75,7 +75,7 @@ func TestKimiBrowserColdWarmMeasurements(t *testing.T) {
 			second := read()
 			warmElapsed := time.Since(start)
 			runtime.ReadMemStats(&warm)
-			if physical != 0 || replays != 1 || !reflect.DeepEqual(first.Entries, second.Entries) {
+			if physical != int64(len(wire)) || replays != 1 || !reflect.DeepEqual(first.Entries, second.Entries) {
 				t.Fatal("warm content/read mismatch")
 			}
 			t.Logf("KIMI_BROWSER_MEASUREMENT count=%d payload=%d tools=%t cold_bytes=%d warm_bytes=%d cold_alloc_bytes=%d warm_alloc_bytes=%d retained_heap_delta=%d cold_elapsed_us=%d warm_elapsed_us=%d", test.count, test.payload, test.tools, coldBytes, physical, cold.TotalAlloc-before.TotalAlloc, warm.TotalAlloc-retained.TotalAlloc, int64(retained.HeapAlloc)-int64(before.HeapAlloc), coldElapsed.Microseconds(), warmElapsed.Microseconds())

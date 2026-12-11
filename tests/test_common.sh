@@ -164,6 +164,16 @@ fi
 unset -f id
 
 (
+    id() { printf '501\n'; }
+    trap 'require_user_service_context && touch "$WORK_DIR/nonroot-exit-trap"' EXIT
+    exit 1
+) || true
+if [ ! -f "$WORK_DIR/nonroot-exit-trap" ]; then
+    echo "user service management rejected a non-root user during failure cleanup" >&2
+    exit 1
+fi
+
+(
     export HOME="$WORK_DIR/core-home" XDG_CONFIG_HOME="$WORK_DIR/core-home/config"
     export XDG_STATE_HOME="$WORK_DIR/core-home/state" XDG_CACHE_HOME="$WORK_DIR/core-home/cache"
     export HERDR_RELAY_BACKEND=hc HERDR_PLUGIN_CONFIG_DIR="$WORK_DIR/tui-plugin"
@@ -373,6 +383,12 @@ fake_node_dir "$NODE_HOME/legacy/bin" 20.19.0
 printf "HERDR_APP_DEPLOY_NODE_DIR='%s'\n" "$NODE_HOME/legacy/bin" > "$NODE_ENV_FILE"
 test "$(HOME="$NODE_HOME" NVM_DIR="$NODE_HOME/.nvm" PATH="$NODE_TOOL_PATH" node_bin_dir "$NODE_ENV_FILE")" = \
     "$NODE_HOME/.nvm/current/bin"
+
+# Pi only needs node; deployment still requires npx in the selected directory.
+fake_node_dir "$NODE_HOME/only/.nvm/current/bin"
+rm "$NODE_HOME/only/.nvm/current/bin/npx"
+test "$(HOME="$NODE_HOME/only" NVM_DIR="$NODE_HOME/only/.nvm" PATH="$NODE_TOOL_PATH" node_bin_dir '' 0)" = \
+    "$NODE_HOME/only/.nvm/current/bin"
 
 # A node that cannot report a version is not a node this action will drive.
 fake_node_dir "$NODE_HOME/silent/bin"

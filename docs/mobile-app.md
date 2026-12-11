@@ -583,9 +583,10 @@ incomplete-history warning. Reads are confined to known session directories;
 the generic JSONL recent reader uses the newest 16 MiB of very large logs. When that bound omits older turns, they
 remain in the harness log on the computer. Preparation reports progress and
 never blocks the relay's live terminal paths. Snapshot pages remain stable while
-new turns are written, and storage, source-change, corruption, oversized-record,
-and expired-cursor states are reported without exposing transcript paths or raw
-records. Pagination uses only short-lived opaque cursors; the app never
+new turns are written. Single-file snapshot pages verify the captured prefix on
+each read; large or slow logs can take longer or return a retryable validation
+timeout. Storage, source-change, corruption, oversized-record, and expired-cursor
+states are reported without exposing transcript paths or raw records. Pagination uses only short-lived opaque cursors; the app never
 constructs a cursor from a displayed entry ID. OpenCode and Hermes retain their
 native database pagination semantics while binding cursors to the selected
 source identity. OpenCode 2.x selects a recent page with lookahead, without a
@@ -639,6 +640,12 @@ token streams.
 | Oh My OpenCode | Session JSONL checked every 250 ms; validated plan changes refresh the snapshot |
 | Grok | Recorded update log checked every 250 ms; changed logs are replayed in full |
 | Kimi Code native 1.5 / legacy-engine 1.4 | Main journal checked every 250 ms; validated undo branches reset history; recorded complete responses, not tokens |
+
+For Pi's recorded feed, each check reads up to 64 KiB from the start and
+256 KiB from the recent end of the log. A same-size rewrite outside those
+ranges can still be missed by the feed. Kimi checks the entire bounded journal
+on each active feed tick and cached-page read; this avoids reusing a projection
+when file timestamps stay the same, at the cost of more disk and CPU work.
 
 The recorded feed includes reader aliases such as `cursoragent`, `qodercli` and
 `ohmypi`, `hermesagent` and `ohmyopencode`. OpenCode keeps the reader's

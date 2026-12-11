@@ -62,7 +62,7 @@ func fakeCore(t *testing.T, generation int, respond func(net.Conn, fakeRequest))
 				conn.SetDeadline(time.Now().Add(5 * time.Second))
 				reader := bufio.NewReader(conn)
 				framed := false
-				for i := 0; i < 2; i++ {
+				for i := 0; ; i++ {
 					var line []byte
 					var err error
 					if framed {
@@ -100,6 +100,9 @@ func fakeCore(t *testing.T, generation int, respond func(net.Conn, fakeRequest))
 							respond(&framedTestConn{Conn: conn, reader: reader}, req)
 						} else {
 							respond(conn, req)
+						}
+						if keep {
+							return
 						}
 					}
 				}

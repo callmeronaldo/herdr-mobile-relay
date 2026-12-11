@@ -119,9 +119,13 @@ func (r *Reader) kimiChangeToken(ctx context.Context, scope BrowseScope) (string
 	if code != "" || scope.SessionID == "" {
 		return code, nil
 	}
-	info, err := os.Stat(location.Path)
+	source, err := captureFileSource(location)
 	if err != nil {
 		return "source_unavailable", nil
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%s:%d:%d:%s", location.Path, fileIdentity(info), info.Size(), info.ModTime().UnixNano(), fileChangeToken(info))))), nil
+	defer source.close()
+	if source.end > maxConversationBytes {
+		return "output_limit", nil
+	}
+	return recordedFileChangeToken(ctx, source, 0)
 }
