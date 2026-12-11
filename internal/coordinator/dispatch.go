@@ -494,6 +494,7 @@ func (d *Dispatcher) handleStop(ctx context.Context, req commandRequest) *Comman
 	if req.paneID == "" {
 		return d.fail(req.requestID, "agent_stop", req.paneID, "Agent is required")
 	}
+	agent, _ := d.state.Agent(req.paneID)
 	result := d.callPane(ctx, req, paneCall{
 		action:         "agent_stop",
 		ledgerKey:      "stop\x00" + req.paneID + "\x00" + req.requestID,
@@ -509,7 +510,11 @@ func (d *Dispatcher) handleStop(ctx context.Context, req commandRequest) *Comman
 		if d.profiles != nil {
 			d.profiles.Forget(req.paneID)
 		}
-		d.activities.record("agent_stop", "sent", "Stopped agent", req.paneID, req.requestID)
+		summary := "Stopped agent"
+		if agent != nil && agent.Shell {
+			summary = "Closed terminal"
+		}
+		d.activities.record("agent_stop", "sent", summary, req.paneID, req.requestID)
 		d.wake()
 	}
 	return result

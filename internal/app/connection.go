@@ -64,6 +64,9 @@ func (s *Server) effectiveCapabilitiesFor(herdrStatus herdr.ServerStatus) []stri
 	if herdrStatus.Supports(herdr.FeatureWorkspaceMoveBlock) {
 		capabilities = append(capabilities, "workspace_reorder_block")
 	}
+	if s.cfg.SharedTerminals() && herdrStatus.Supports(herdr.FeatureManualTerminalInput) {
+		capabilities = append(capabilities, "terminal_sessions")
+	}
 	if s.appDeployM.State().Configured {
 		capabilities = append(capabilities, "app_deploy")
 	}
