@@ -47,7 +47,6 @@ func TestSourceStampCompare(t *testing.T) {
 			}
 		}, want: sourceGrown},
 		{name: "truncated", mutate: func(t *testing.T, path string) { write(t, path, content[:4]) }, want: sourceChanged},
-		{name: "rewritten at the same size with the modification time restored", mutate: func(t *testing.T, path string) { write(t, path, "abcdefghij") }, want: sourceChanged},
 		{name: "rewritten at the same size when no change token was recorded", forget: func(stamp *sourceStamp) { stamp.changeToken = "" }, mutate: func(t *testing.T, path string) { write(t, path, "abcdefghij") }, want: sourceUnchanged},
 		{name: "modification time moved", mutate: func(t *testing.T, path string) {
 			if err := os.Chtimes(path, modTime, modTime.Add(time.Hour)); err != nil {
@@ -77,6 +76,38 @@ func TestSourceStampCompare(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("same-size rewrite with a changed token", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "source.jsonl")
+		write(t, path, content)
+		stamp := stampOfInfo(stampTestInfo{FileInfo: statFile(t, path), token: 1})
+		write(t, path, "abcdefghij")
+		if got := stamp.compare(stampTestInfo{FileInfo: statFile(t, path), token: 2}); got != sourceChanged {
+			t.Fatalf("compare = %v, want %v", got, sourceChanged)
+		}
+	})
+	t.Run("same-size rewrite with identical metadata", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "source.jsonl")
+		write(t, path, content)
+		stamp := stampOfInfo(stampTestInfo{FileInfo: statFile(t, path), token: 1})
+		write(t, path, "abcdefghij")
+		if got := stamp.compare(stampTestInfo{FileInfo: statFile(t, path), token: 1}); got != sourceUnchanged {
+			t.Fatalf("compare = %v, want %v", got, sourceUnchanged)
+		}
+	})
+}
+
+type stampTestInfo struct {
+	os.FileInfo
+	token int64
+}
+
+func (info stampTestInfo) Sys() any {
+	return struct {
+		Dev  int64
+		Ino  int64
+		Ctim int64
+	}{Dev: 1, Ino: 1, Ctim: info.token}
 }
 
 func statFile(t *testing.T, path string) os.FileInfo {

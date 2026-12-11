@@ -25,6 +25,11 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Refresh recent recorded Pi messages and cached Kimi conversations after same-size edits even when file timestamps do not change.
+- Reject changed single-file history snapshots when older messages are edited, while keeping ordinary appends readable.
+- On macOS, restart the previous service when a plugin update fails and rolls back.
+- On herdr-core, find a version-manager Node installation when starting Pi if Core's PATH lacks Node, without changing other terminals.
+- On herdr-core, report when a new agent exits during startup instead of claiming it started or only warning about its first prompt.
 - Terminal snapshots use a fingerprint only for the content and line budget currently held by the phone; switching budgets requests a fresh snapshot.
 - Refresh terminal input metadata only from a fresh observation, including when older relays return an unchanged snapshot without metadata.
 - Select the Mandarin voice supported by the original eSpeak engine.

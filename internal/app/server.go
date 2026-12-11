@@ -157,7 +157,9 @@ type Server struct {
 func newBackend(cfg *config.Config) backend.Backend {
 	switch cfg.Backend {
 	case "hc":
-		return hc.New(cfg.SocketPath)
+		client := hc.New(cfg.SocketPath)
+		client.SetNodeLookupScript(filepath.Join(cfg.ReleaseRoot, "current", "relay", "common.sh"))
+		return client
 	case "rex":
 		return rex.New(cfg.SocketPath)
 	}

@@ -154,6 +154,32 @@ func TestClearNamesDoNotCollide(t *testing.T) {
 	}
 }
 
+type exitedCoreBackend struct{ *fakeBackend }
+
+func (b *exitedCoreBackend) LaunchTerminal(_ context.Context, _ []string, _, _, _, _ string, _ bool) (*herdr.Pane, bool, error) {
+	code := 127
+	return &b.target, false, &herdr.AgentExitedError{ExitCode: &code}
+}
+
+func TestCoreLaunchReportsEarlyExit(t *testing.T) {
+	for _, prompt := range []string{"", "hello"} {
+		t.Run(fmt.Sprintf("prompt=%t", prompt != ""), func(t *testing.T) {
+			f := newLaunchFixture(t)
+			f.client.enableOneStepLaunch()
+			client := &exitedCoreBackend{f.client}
+			f.dispatcher.herdr = client
+			f.dispatcher.lifecycle.herdr = client
+			result := f.dispatcher.Handle(f.ctx, protocol.Inbound{Type: "agent_start", RequestID: "exit", ProfileID: "claude", Name: "fixture", Cwd: f.cwd, Prompt: prompt})
+			if result.OK || result.Phase != "failed" || result.PaneID != f.target.PaneID || !strings.Contains(result.Error, "exit code 127") {
+				t.Fatalf("result = %+v", result)
+			}
+			if f.client.count("Prompt") != 0 {
+				t.Fatal("prompt sent to exited terminal")
+			}
+		})
+	}
+}
+
 func TestCoreLaunchPromptAndReplay(t *testing.T) {
 	for _, mode := range []string{"ready", "unready", "unknown", "prompt-unknown"} {
 		t.Run(mode, func(t *testing.T) {

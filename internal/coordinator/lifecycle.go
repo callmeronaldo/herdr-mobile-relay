@@ -171,11 +171,13 @@ func (l *Lifecycle) Start(ctx context.Context, profile profiles.Profile, request
 			argv = append([]string{argv[0], "--no-daemon"}, argv[1:]...)
 		}
 		pane, ready, err := l.herdr.LaunchTerminal(startupCtx, argv, request.Cwd, request.Name, workspaceID, request.TabID, request.Prompt != "")
+		if pane != nil {
+			result = StartResult{PaneID: pane.ID, Name: request.Name, Cwd: request.Cwd, WorkspaceID: pane.WorkspaceID, PromptNotReady: request.Prompt != "" && !ready}
+		}
 		if err != nil {
 			return result, err
 		}
 		expectedTerminal = pane.TerminalID
-		result = StartResult{PaneID: pane.ID, Name: request.Name, Cwd: request.Cwd, WorkspaceID: pane.WorkspaceID, PromptNotReady: request.Prompt != "" && !ready}
 		ownership := profiles.PaneIdentity{PaneID: pane.ID, TerminalID: pane.TerminalID, TabID: pane.TabID, WorkspaceID: pane.WorkspaceID}
 		if err := l.profiles.RememberVerified(ownership, profile.ID); err != nil {
 			return result, partiallyApplied("agent started but profile ownership could not be saved", err)

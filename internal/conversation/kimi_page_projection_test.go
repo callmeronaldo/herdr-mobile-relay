@@ -282,14 +282,15 @@ func TestKimiPageProjectionWorkAndMemory(t *testing.T) {
 			warmStart := time.Now()
 			warm := read("")
 			warmElapsed := time.Since(warmStart)
-			if physical != 0 || validations != 1 || !reflect.DeepEqual(first.Entries, warm.Entries) || work.Records != 24*recordsPerEntry {
-				t.Fatal("warm page repeated whole-journal work")
+			if physical != int64(len(wire)) || validations != 1 || !reflect.DeepEqual(first.Entries, warm.Entries) || work.Records != 24*recordsPerEntry {
+				t.Fatal("warm page did not verify and reuse the projection")
 			}
+			warmBytes := physical
 			older := read(first.NextCursor)
-			if physical != 0 || validations != 1 || len(older.Entries) != 24 || work.Records != 24*recordsPerEntry {
-				t.Fatal("older page repeated whole-journal work")
+			if physical != 2*int64(len(wire)) || validations != 1 || len(older.Entries) != 24 || work.Records != 24*recordsPerEntry {
+				t.Fatal("older page did not verify and reuse the projection")
 			}
-			t.Logf("KIMI_PAGE_MEASUREMENT count=%d payload=%d tools=%t physical_cold=%d physical_warm=%d structural_records=%d materialized_records=%d materialized_payload_bytes=%d old_alloc_bytes=%d new_alloc_bytes=%d retained_plan_bytes=%d old_elapsed_us=%d new_elapsed_us=%d warm_elapsed_us=%d", test.count, test.payload, test.tools, coldBytes, physical, len(plan.records), work.Records, work.PayloadBytes, oldAlloc, newAlloc, browser.kimiProjection.projection.retainedBytes(), oldElapsed.Microseconds(), elapsed.Microseconds(), warmElapsed.Microseconds())
+			t.Logf("KIMI_PAGE_MEASUREMENT count=%d payload=%d tools=%t physical_cold=%d physical_warm=%d structural_records=%d materialized_records=%d materialized_payload_bytes=%d old_alloc_bytes=%d new_alloc_bytes=%d retained_plan_bytes=%d old_elapsed_us=%d new_elapsed_us=%d warm_elapsed_us=%d", test.count, test.payload, test.tools, coldBytes, warmBytes, len(plan.records), work.Records, work.PayloadBytes, oldAlloc, newAlloc, browser.kimiProjection.projection.retainedBytes(), oldElapsed.Microseconds(), elapsed.Microseconds(), warmElapsed.Microseconds())
 		})
 	}
 }

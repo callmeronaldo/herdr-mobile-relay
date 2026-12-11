@@ -16,8 +16,12 @@ import (
 func TestLaunchParameters(t *testing.T) {
 	seen := map[string]bool{}
 	c := New(fakeCore(t, 1, func(conn net.Conn, req fakeRequest) {
-		if req.Method == "doc.get" {
+		switch req.Method {
+		case "doc.get":
 			reply(conn, req.ID, "result", map[string]any{"value": nil, "version": 0})
+			return
+		case "terminal.get":
+			reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "live"})
 			return
 		}
 		labels := req.Params["labels"].(map[string]any)
@@ -62,7 +66,7 @@ func TestLaunchReadiness(t *testing.T) {
 						result["status"] = map[string]string{"state": "busy"}
 					}
 					if scenario == "exited" {
-						result["state"] = "finished"
+						result["state"], result["exit_code"] = "finished", 127
 					}
 					if scenario == "incarnation" {
 						result["pid"] = 456
@@ -75,10 +79,62 @@ func TestLaunchReadiness(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
 			pane, ready, err := c.LaunchTerminal(ctx, []string{"/bin/sleep", "120"}, "/tmp", "fixture", "existing", "", true)
-			if err != nil || pane == nil || ready != (scenario == "idle") {
+			var exited *herdr.AgentExitedError
+			if scenario == "exited" {
+				if !errors.As(err, &exited) || exited.ExitCode == nil || *exited.ExitCode != 127 || pane == nil || ready {
+					t.Fatalf("launch = %v, %v, %v", pane, ready, err)
+				}
+			} else if err != nil || pane == nil || ready != (scenario == "idle") {
 				t.Fatalf("launch = %v, %v, %v", pane, ready, err)
 			}
 		})
+	}
+}
+
+func TestLaunchWithoutPromptDetectsEarlyExit(t *testing.T) {
+	c := New(fakeCore(t, 1, func(conn net.Conn, req fakeRequest) {
+		switch req.Method {
+		case "terminal.run":
+			reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "live"})
+		case "terminal.get":
+			reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "finished", "exit_code": 127})
+		default:
+			t.Errorf("unexpected operation %s", req.Method)
+		}
+	}))
+	pane, ready, err := c.LaunchTerminal(t.Context(), []string{"/bin/sleep"}, "/tmp", "fixture", "", "", false)
+	var exited *herdr.AgentExitedError
+	if pane == nil || pane.ID != "t1" || ready || !errors.As(err, &exited) || exited.ExitCode == nil || *exited.ExitCode != 127 {
+		t.Fatalf("launch = %v, %v, %v", pane, ready, err)
+	}
+}
+
+func TestLaunchWithoutPromptRejectsChangedTerminal(t *testing.T) {
+	c := New(fakeCore(t, 1, func(conn net.Conn, req fakeRequest) {
+		switch req.Method {
+		case "terminal.run":
+			reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "live"})
+		case "terminal.get":
+			reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 456, "state": "finished", "exit_code": 127})
+		default:
+			t.Errorf("unexpected operation %s", req.Method)
+		}
+	}))
+	pane, _, err := c.LaunchTerminal(t.Context(), []string{"/bin/sleep"}, "/tmp", "fixture", "", "", false)
+	var exited *herdr.AgentExitedError
+	if pane == nil || !errors.Is(err, herdr.ErrDispatchedUnknown) || errors.As(err, &exited) {
+		t.Fatalf("launch = %v, %v", pane, err)
+	}
+}
+
+func TestLaunchAlreadyFinished(t *testing.T) {
+	c := New(fakeCore(t, 1, func(conn net.Conn, req fakeRequest) {
+		reply(conn, req.ID, "result", map[string]any{"address": "t1", "state": "finished", "exit_code": 127})
+	}))
+	pane, _, err := c.LaunchTerminal(t.Context(), []string{"/bin/sleep"}, "/tmp", "fixture", "", "", false)
+	var exited *herdr.AgentExitedError
+	if pane == nil || pane.ID != "t1" || !errors.As(err, &exited) || exited.ExitCode == nil || *exited.ExitCode != 127 {
+		t.Fatalf("launch = %v, %v", pane, err)
 	}
 }
 

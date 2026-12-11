@@ -17,16 +17,30 @@ import (
 
 type Client struct {
 	backend.Refusals
-	socketPath string
-	mu         sync.Mutex
-	revisions  map[string]int
+	socketPath       string
+	nodeLookupScript string
+	mu               sync.Mutex
+	revisions        map[string]int
 }
 
 func New(socketPath string) *Client {
 	return &Client{Refusals: "Not available on core", socketPath: socketPath, revisions: make(map[string]int)}
 }
 
+// SetNodeLookupScript configures Pi launches before the client is used.
+func (c *Client) SetNodeLookupScript(path string) {
+	c.nodeLookupScript = path
+}
+
+type coreCall func(string, map[string]any) (json.RawMessage, error)
+
 func (c *Client) call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	return c.withConnection(ctx, func(call coreCall) (json.RawMessage, error) {
+		return call(method, params)
+	})
+}
+
+func (c *Client) withConnection(ctx context.Context, run func(coreCall) (json.RawMessage, error)) (json.RawMessage, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
@@ -47,18 +61,20 @@ func (c *Client) call(ctx context.Context, method string, params map[string]any)
 	if err := hello(ctx, conn, reader, false); err != nil {
 		return nil, errors.Join(herdr.ErrNotStarted, err)
 	}
-	raw, started, err := request(ctx, conn, reader, "request", method, params, true)
-	if err == nil {
-		return raw, nil
-	}
-	if !started {
-		return nil, errors.Join(herdr.ErrNotStarted, err)
-	}
-	var cliErr *herdr.CLIError
-	if errors.As(err, &cliErr) {
-		return nil, err
-	}
-	return nil, errors.Join(herdr.ErrDispatchedUnknown, err)
+	return run(func(method string, params map[string]any) (json.RawMessage, error) {
+		raw, started, err := request(ctx, conn, reader, "request", method, params, true)
+		if err == nil {
+			return raw, nil
+		}
+		if !started {
+			return nil, errors.Join(herdr.ErrNotStarted, err)
+		}
+		var cliErr *herdr.CLIError
+		if errors.As(err, &cliErr) {
+			return nil, err
+		}
+		return nil, errors.Join(herdr.ErrDispatchedUnknown, err)
+	})
 }
 
 func hello(ctx context.Context, conn net.Conn, reader *bufio.Reader, framed bool) error {

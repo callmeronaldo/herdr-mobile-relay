@@ -19,6 +19,7 @@ type terminal struct {
 	PID        *int              `json:"pid"`
 	CreatedMS  uint64            `json:"created_ms"`
 	State      string            `json:"state"`
+	ExitCode   *int              `json:"exit_code"`
 	Labels     map[string]string `json:"labels"`
 	Name       string            `json:"name"`
 	Title      string            `json:"title"`

@@ -193,7 +193,10 @@ Partial trailing records wait for a newline and report incompleteness.
 
 Replay requires the entire main journal: at most 16 MiB, 100,000 parsed candidates,
 1 MiB per record, JSON depth 32, 128 branches/open steps/pending tools and 128 tools
-per entry. Discovery admits at most 2,048 directory entries and 4 MiB of metadata
+per entry. Each 250 ms active-feed check reads the journal and up to 64 KiB of
+its first-record anchor; each cached-page read checks the journal again. This
+adds up to about 64.25 MiB/s of local reads per active feed at the journal limit,
+before page requests, even when the file is unchanged. Discovery admits at most 2,048 directory entries and 4 MiB of metadata
 per lookup (256 KiB per metadata/index file). Histories exceeding these bounds
 are unavailable rather than returning an unverifiable tail. Recent root-level
 `state.json` is required; older `session-meta`-only layouts are not qualified.

@@ -21,6 +21,8 @@ func TestLaunchNamesAdoptedTab(t *testing.T) {
 					labels := req.Params["labels"].(map[string]any)
 					tabID = labels["herdr.tab"].(string)
 					reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "live", "labels": labels})
+				case "terminal.get":
+					reply(conn, req.ID, "result", map[string]any{"address": "t1", "pid": 123, "state": "live"})
 				case "doc.get":
 					n := reads.Add(1)
 					var value any
@@ -92,6 +94,8 @@ func TestReplacementWaitsForAdoption(t *testing.T) {
 						t.Errorf("location=%v", labels)
 					}
 					reply(conn, req.ID, "result", map[string]any{"address": "t2", "pid": 124, "state": "live", "labels": labels})
+				case "terminal.get":
+					reply(conn, req.ID, "result", map[string]any{"address": "t2", "pid": 124, "state": "live"})
 				case "doc.get":
 					terminal := "t1"
 					if reads.Add(1) > 1 && adopted {
@@ -102,7 +106,7 @@ func TestReplacementWaitsForAdoption(t *testing.T) {
 					t.Errorf("replacement must not rename layout: %s", req.Method)
 				}
 			}))
-			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
 			defer cancel()
 			pane, _, err := c.LaunchTerminal(ctx, []string{"/bin/sleep", "120"}, "/tmp", "replacement", "s", "old-tab", false)
 			if pane == nil || pane.TabID != "old-tab" || err != nil {

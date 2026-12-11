@@ -53,6 +53,21 @@ func (e *OutcomeError) Error() string {
 	return e.Err.Error()
 }
 
+// AgentExitedError reports a terminal that ended while its agent was starting.
+type AgentExitedError struct {
+	ExitCode *int
+}
+
+func (e *AgentExitedError) Error() string {
+	if e.ExitCode == nil {
+		return "Agent exited during startup; check the terminal on the computer"
+	}
+	if *e.ExitCode == 127 {
+		return "Agent exited during startup (exit code 127); check its executable, runtime and PATH on the computer"
+	}
+	return fmt.Sprintf("Agent exited during startup (exit code %d); check the terminal on the computer", *e.ExitCode)
+}
+
 // CLIError is a machine-readable failure returned by the Herdr CLI.
 type CLIError struct {
 	Code               string
@@ -82,6 +97,7 @@ var refusalCodes = map[string]struct{}{
 	"invalid_params":                         {},
 	"server_not_running":                     {},
 	"agent_pane_busy":                        {},
+	"node_runtime_probe_failed":              {},
 	"protocol_mismatch":                      {},
 	"invalid_request":                        {},
 	"workspace_not_found":                    {},
@@ -144,6 +160,8 @@ func RefusalMessage(code string) string {
 		return "Agent pane is still starting"
 	case "agent_not_ready":
 		return "Agent is not ready to receive prompts; review the pane before retrying"
+	case "node_runtime_probe_failed":
+		return "Could not check Pi's Node runtime on the Core computer"
 	case "protocol_mismatch":
 		return "Herdr server protocol is incompatible with this relay"
 	case "workspace_group_close_required":
