@@ -65,6 +65,80 @@ export function createPromptIngress({ pi, identity, sessionFile, incarnation, cu
   };
 }
 
+export function createEditorIngress({ identity, sessionFile, incarnation, currentSession, ui, tui, editor, blocked, now = Date.now, limit = 4096 }) {
+  const leases = new Map();
+  const requests = new Map();
+  const factory = ui.getEditorComponent();
+  const validText = value => typeof value === 'string' && Buffer.from(value).toString('utf8') === value
+    && Array.from(value).length <= 100_000 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(value);
+  const revision = value => createHash('sha256').update(incarnation).update('\0').update(value).digest('hex');
+  const ready = request => {
+    const session = currentSession();
+    return session?.id === identity.session && session.file === sessionFile
+      && request.instance === identity.instance && request.pane === identity.pane && request.pid === identity.pid
+      && (request.session === identity.session || (sessionFile && request.session === sessionFile))
+      && !blocked() && ui.getEditorComponent() === factory && tui.getFocusedComponent() === editor
+      && editor && typeof editor.getText === 'function' && typeof editor.setText === 'function'
+      && typeof editor.handleInput === 'function' && typeof editor.onSubmit === 'function'
+      && (editor.getExpandedText?.() ?? editor.getText()) === ui.getEditorText();
+  };
+  return request => {
+    const base = { ...identity, session: request.session, incarnation, challenge: request.challenge };
+    const refuse = () => ({ ...base, status: 'not_started' });
+    if (!ready(request) || !/^[a-f0-9]{32}$/.test(request.challenge)
+      || typeof request.connection !== 'string' || !request.connection || request.connection.length > 160
+      || typeof request.target_key !== 'string' || !request.target_key || request.target_key.length > 4096) return refuse();
+    const key = JSON.stringify([request.connection, request.target_key, request.session]);
+    if (request.operation === 'editor_snapshot') {
+      const draft = ui.getEditorText();
+      if (!validText(draft)) return refuse();
+      let lease = leases.get(key);
+      if (!lease) {
+        if (leases.size >= limit) return refuse();
+        lease = { token: randomUUID(), expires_at: 0 };
+        leases.set(key, lease);
+      }
+      lease.expires_at = now() + 15_000;
+      return { ...base, status: 'available', capability: 'pi_editor', connection: request.connection,
+        target_key: request.target_key, draft, revision: revision(draft), ...lease };
+    }
+    const allowed = new Set(['instance', 'pane', 'session', 'pid', 'challenge', 'operation', 'connection', 'target_key', 'incarnation', 'token', 'request_id', 'revision', 'text']);
+    if (request.operation !== 'send_editor' || Object.keys(request).some(key => !allowed.has(key))
+      || request.incarnation !== incarnation || typeof request.request_id !== 'string' || !request.request_id.startsWith(`${incarnation}_`)
+      || !/^[A-Za-z0-9_-]{1,128}$/.test(request.request_id) || !/^[a-f0-9]{64}$/.test(request.revision)
+      || !validText(request.text) || !request.text.trim()) return refuse();
+    const digest = createHash('sha256').update(JSON.stringify([key, request.token, request.revision, request.text])).digest('hex');
+    const prior = requests.get(request.request_id);
+    if (prior) return prior.digest === digest ? { ...base, ...prior.result } : refuse();
+    const lease = leases.get(key);
+    if (!lease || request.token !== lease.token || now() >= lease.expires_at || requests.size >= limit) return refuse();
+    if (revision(ui.getEditorText()) !== request.revision) return { ...base, status: 'conflict' };
+    const result = { status: 'unconfirmed', sent_at: now() };
+    requests.set(request.request_id, { digest, result });
+    const submit = editor.onSubmit;
+    let submitted = false;
+    let completion;
+    const onSubmit = function (...args) {
+      submitted = true;
+      const pending = submit.apply(this, args);
+      if (pending && typeof pending.then === 'function') completion = Promise.resolve(pending).then(() => true, () => false);
+      return pending;
+    };
+    editor.onSubmit = onSubmit;
+    try {
+      ui.setEditorText(request.text);
+      if (ready(request) && ui.getEditorText() === request.text) editor.handleInput('\r');
+      const cleared = submitted && ui.getEditorText() === '';
+      if (completion) return completion.then(ok => {
+        if (ok && cleared) result.status = 'submitted';
+        return { ...base, ...result };
+      });
+      if (cleared) result.status = 'submitted';
+    } catch {} finally { if (editor.onSubmit === onSubmit) editor.onSubmit = submit; }
+    return { ...base, ...result };
+  };
+}
+
 export function sanitizeSource(source) {
   source = source.trim();
   const prefix = source.startsWith('git:') && !source.startsWith('git://') ? 'git:' : '';
@@ -246,7 +320,7 @@ export async function instanceIdentity(socketPath) {
   return createHash('sha256').update(`${path}\n${stat.dev}\n${stat.ino}`).digest('hex');
 }
 
-export async function startBridge({ instance, pane, session, sessionFile, pid = process.pid, directory, catalog, prompt }) {
+export async function startBridge({ instance, pane, session, sessionFile, pid = process.pid, directory, catalog, prompt, editor }) {
   await mkdir(directory, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
   return listen();
   async function listen() {
@@ -257,6 +331,7 @@ export async function startBridge({ instance, pane, session, sessionFile, pid = 
     const path = join(directory, `${pid}.sock`);
     const incarnation = randomUUID();
     const promptIngress = prompt && createPromptIngress({ ...prompt, identity: { instance, pane, session, pid }, sessionFile, incarnation });
+    const editorIngress = editor && createEditorIngress({ ...editor, identity: { instance, pane, session, pid }, sessionFile, incarnation });
     const sockets = new Set();
     let closed = false;
     let busy = false;
@@ -300,6 +375,12 @@ export async function startBridge({ instance, pane, session, sessionFile, pid = 
           socket.end(`${JSON.stringify(promptIngress(request))}\n`);
           return;
         }
+        if (['editor_snapshot', 'send_editor'].includes(request.operation)) {
+          if (!editorIngress) { socket.destroy(); return; }
+          const result = await abortable(Promise.resolve(editorIngress(request)), controller.signal);
+          if (!closed && !socket.destroyed) socket.end(`${JSON.stringify(result)}\n`);
+          return;
+        }
         if (request.operation !== 'catalog' || busy) { socket.destroy(); return; }
         busy = true;
         try {
@@ -331,6 +412,9 @@ export async function startBridge({ instance, pane, session, sessionFile, pid = 
 export default function commandBridge(pi) {
   let activity;
   let closeActivity;
+  let promptOpen = false;
+  pi.on('ui_prompt_start', () => { promptOpen = true; });
+  pi.on('ui_prompt_end', () => { promptOpen = false; });
   for (const type of ['message_start', 'message_update', 'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'turn_end', 'session_tree', 'session_compact', 'agent_settled']) pi.on(type, (event, ctx) => activity?.event(type, event, ctx));
   let close;
   let owner;
@@ -356,9 +440,19 @@ export default function commandBridge(pi) {
         return current;
       });
       const directory = `/tmp/herdr-pi-${process.getuid()}-${instance.slice(0, 16)}`;
+      let tui;
+      const widget = `herdr-editor-${randomUUID()}`;
+      try {
+        // Capture the focused editor without replacing the user's configured editor.
+        ctx.ui.setWidget(widget, current => { tui = current; return { render: () => [], invalidate() {} }; });
+      } catch { tui = undefined; }
+      finally { try { ctx.ui.setWidget(widget, undefined); } catch {} }
+      const editor = promptOpen ? undefined : tui?.getFocusedComponent?.();
+      const currentSession = () => ({ id: ctx.sessionManager.getSessionId(), file: ctx.sessionManager.getSessionFile() });
       close = await startBridge({ instance, pane, session, sessionFile, directory,
         catalog: createCatalog(() => pi.getCommands(), () => ready ? provider : undefined),
-        prompt: { pi, currentSession: () => ({ id: ctx.sessionManager.getSessionId(), file: ctx.sessionManager.getSessionFile() }) },
+        prompt: { pi, currentSession },
+        editor: tui && editor && typeof ctx.ui.getEditorComponent === 'function' ? { ui: ctx.ui, tui, editor, blocked: () => promptOpen, currentSession } : undefined,
       });
       activity = createActivitySource(ctx.sessionManager, { incomplete: !ctx.isIdle() });
       closeActivity = await startActivityServer({ directory, identity: { instance, pane, session, sessionFile, pid: process.pid }, source: activity });
@@ -378,6 +472,7 @@ export default function commandBridge(pi) {
     await closeActivity?.();
     closeActivity = undefined;
     ready = false;
+    promptOpen = false;
     await close?.();
     close = undefined;
     if (owner && globalThis[ownerKey] === owner) delete globalThis[ownerKey];

@@ -92,6 +92,27 @@ describe('prompt drafts', () => {
     setItem.mockRestore();
   });
 
+  it('persists the exact Pi editor revision with a phone edit across reloads', async () => {
+    const current = agent({ terminal_id: 'terminal-revision' });
+    const revision = 'a'.repeat(64);
+    expect(savePromptDraft(current, 'edited draft', 1_000, { editorRevision: revision })).toBe('saved');
+    vi.resetModules();
+    const fresh = await import('$lib/prompt-drafts');
+    expect(fresh.loadPromptDraft(current, 2_000)).toBe('edited draft');
+    expect(fresh.loadPromptDraftState(current, 2_000)?.editorRevision).toBe(revision);
+    expect(fresh.loadPromptDraftState({ ...current, generation: 2 }, 2_000)).toBeNull();
+    fresh.clearPromptDraft(current);
+  });
+
+  it('retains an explicitly cleared Pi draft and its baseline', () => {
+    const current = agent({ terminal_id: 'terminal-empty-revision' });
+    const revision = 'b'.repeat(64);
+    expect(savePromptDraft(current, '', 1_000, { editorRevision: revision, keepEmpty: true })).toBe('saved');
+    expect(loadPromptDraft(current, 2_000)).toBe('');
+    expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toMatchObject({ text: '', editorRevision: revision });
+    clearPromptDraft(current);
+  });
+
   it('does not include mutable display labels in its identity', () => {
     expect(promptDraftIdentity(agent({ relay_label: 'Laptop', project: 'Old' })))
       .toBe(promptDraftIdentity(agent({ relay_label: 'Renamed laptop', project: 'New' })));

@@ -7,6 +7,7 @@
   import { isAgentView, paneViewPreferenceKey } from '$lib/agent-view';
   import { agentKind, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
   import { defaultAgentView, paneAgentViewOverrides, setPaneAgentView } from '$lib/preferences';
+  import { targetRefMatchesAgent } from '$lib/resource-id';
   import { replaceView } from '$lib/router';
   import { relayStore } from '$lib/store';
   import type { Agent } from '$lib/types';
@@ -134,9 +135,19 @@
     if (!agent || readOnly || !sessionRenameAvailable) return;
     const value = nextName();
     if (!value) return;
+    const target = { ...agent };
     busy = true;
     try {
-      await relayStore.sendToAgent(agent, { type: 'submit_prompt', text: `/rename ${value}` });
+      if (agentKind(target.agent) === 'pi') {
+        const snapshot = await relayStore.loadPiEditor(target);
+        if (snapshot.draft) throw new Error('The computer has an unsent Pi draft. Finish it before renaming.');
+        const frame = await relayStore.waitForPiEditorFrame(target, snapshot);
+        if (!open || !agent || !targetRefMatchesAgent(snapshot.target, agent)) throw new Error('Pi target changed; rename was not sent.');
+        const result = await relayStore.sendPiEditor(target, `/rename ${value}`, snapshot, snapshot.revision, frame);
+        if (result.phase !== 'completed') throw new Error('Pi rename was not confirmed. Check Pi before sending again.');
+      } else {
+        await relayStore.sendToAgent(target, { type: 'submit_prompt', text: `/rename ${value}` });
+      }
       open = false;
       relayStore.showToast(`Session rename sent for ${value}.`);
     } catch (error) {

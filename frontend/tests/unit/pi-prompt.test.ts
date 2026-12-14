@@ -161,10 +161,11 @@ it('excludes attachments, hidden/tainted drafts, reader devices and expired capa
   expect(JSON.stringify(localStorage)).not.toContain('tainted-marker');
 });
 
-it.each(['idle', 'working'])('retains normal submit_prompt routing for %s panes', async status => {
+it.each(['idle', 'working'])('does not fall back to terminal input for %s Pi panes without editor support', async status => {
   render(PromptComposer, { agent: { ...agent, status } });
   await fireEvent.input(input(), { target: { value: 'ready reply' } }); await submit();
-  expect(commands('submit_prompt')).toHaveLength(1);
+  expect(input()).toHaveValue('ready reply');
+  expect(commands('submit_prompt')).toHaveLength(0);
   expect(sends()).toHaveLength(0);
 });
 

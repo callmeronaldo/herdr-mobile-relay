@@ -83,7 +83,7 @@ func auditWriteDetails(inbound protocol.Inbound) map[string]any {
 	// A secret answering a noecho prompt gets no payload digest and no keys: the
 	// digest of a low-entropy secret is crackable offline and the keys spell the
 	// secret out. Only its shape is auditable.
-	if action == "send_secret" || action == "send_terminal_text" || action == "send_pi_prompt_unconfirmed" {
+	if action == "send_secret" || action == "send_terminal_text" || action == "send_pi_prompt_unconfirmed" || action == "send_pi_editor" {
 		return map[string]any{"text_bytes": len(inbound.Text)}
 	}
 	details := make(map[string]any)

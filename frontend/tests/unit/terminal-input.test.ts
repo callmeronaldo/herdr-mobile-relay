@@ -14,7 +14,7 @@ import { TerminalInputDelivery } from '$lib/terminal-input-delivery.svelte';
 import { piPromptDelivery } from '$lib/pi-prompt.svelte';
 import type { Agent, CommandResult, QuestionInteraction } from '$lib/types';
 
-const agent: Agent = { relay_id: 'manual', relay_label: 'Manual', raw_pane_id: 'pane', pane_id: 'manual::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' opaque session/界 ', agent: 'pi', project: 'Synthetic', status: 'blocked', attention_kind: 'unknown' };
+const agent: Agent = { relay_id: 'manual', relay_label: 'Manual', raw_pane_id: 'pane', pane_id: 'manual::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' opaque session/界 ', agent: 'claude', project: 'Synthetic', status: 'blocked', attention_kind: 'unknown' };
 const connection = { status: 'connected', capabilities: ['manual_terminal_input'], inventory: { state: 'ready', stale: false } };
 const receipt = { type: 'command_result', request_id: 'manual', ok: true, phase: 'completed' } as CommandResult;
 const frame = (current = agent, noEcho: boolean | undefined = false) => ({ paneId: current.pane_id, target: targetRefForAgent(current), inputTarget: targetRefForAgent(current), content: 'Arbitrary extension: destination\n> ', format: 'plain' as const, receivedAt: performance.now(), readStartedAt: performance.now(), noEcho });
@@ -168,7 +168,7 @@ describe('Terminal', () => {
   });
 
   it('keeps an unconfirmed Pi bridge send fenced in advanced input without clearing it from pixels', async () => {
-    const current = { ...agent };
+    const current = { ...agent, agent: 'pi' };
     const rendered = await open(current);
     await fireEvent.input(screen.getByLabelText('Terminal text'), { target: { value: 'another message' } });
     expect(button('Send text')).toBeEnabled();
@@ -438,7 +438,7 @@ describe('Terminal', () => {
     const rendered = await open(current);
     await fireEvent.input(screen.getByLabelText('Terminal text'), { target: { value: 'metadata-change transient' } });
     await fireEvent.click(button('Send text'));
-    const changed = { ...current, [field]: field === 'agent' ? 'claude' : '/changed-directory' };
+    const changed = { ...current, [field]: field === 'agent' ? 'codex' : '/changed-directory' };
     expect(targetRefForAgent(changed)).toEqual(targetRefForAgent(current));
     await rendered.rerender({ agent: changed, frame: frame(changed) });
     await waitFor(() => expect(button('Keyboard')).toBeVisible());
