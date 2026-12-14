@@ -106,7 +106,7 @@ it('merges older paging overlap and live notices by ID without duplicates', asyn
   } finally { controller.cancel(); }
 });
 
-it('keeps recorded branch caveats and the existing prompt-ready slash submission path', async () => {
+it('keeps recorded branch caveats and does not fall back without a Pi editor', async () => {
   vi.mocked(relayStore.getConversationHistory).mockResolvedValue(page(entries, { subscriptionId: 'subscription', capabilities: { source: 'recorded_history', active_branch: false } }));
   vi.spyOn(relayStore, 'getConversationUpdates').mockImplementation(() => new Promise(() => {}));
   const current = { ...agent, attention_kind: 'chat' as const };
@@ -115,7 +115,8 @@ it('keeps recorded branch caveats and the existing prompt-ready slash submission
   expect(document.querySelector('.conversation-branch-trust')).toHaveTextContent('Branch unverified');
   await fireEvent.input(screen.getByLabelText('Prompt'), { target: { value: '/orchestrate-answer synthetic-run guidance' } });
   await fireEvent.submit(screen.getByRole('form', { name: 'Send a prompt' }));
-  expect(relayStore.sendToAgent).toHaveBeenCalledExactlyOnceWith(current, { type: 'submit_prompt', text: '/orchestrate-answer synthetic-run guidance' });
+  expect(relayStore.sendToAgent).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Prompt')).toHaveValue('/orchestrate-answer synthetic-run guidance');
 });
 
 it.each(['conversation', 'activity'])('escapes notice markup and retains legitimate code blocks in %s', async mode => {

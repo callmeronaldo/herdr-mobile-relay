@@ -7,7 +7,7 @@ import { AttachmentBatchController, type AttachmentRef } from '$lib/attachments'
 import { clearPromptDraft, loadPromptDraft } from '$lib/prompt-drafts';
 import type { Agent, RelayConnectionView, TerminalFrame } from '$lib/types';
 
-const agent: Agent = { relay_id: 'footer', relay_label: 'Footer', raw_pane_id: 'pane', pane_id: 'footer::pane', server_session_id: 'server', terminal_id: 'terminal', generation: 1, agent_session_id: 'session', agent: 'pi', status: 'idle', cwd: '/fixture' };
+const agent: Agent = { relay_id: 'footer', relay_label: 'Footer', raw_pane_id: 'pane', pane_id: 'footer::pane', server_session_id: 'server', terminal_id: 'terminal', generation: 1, agent_session_id: 'session', agent: 'codex', status: 'idle', cwd: '/fixture' };
 const healthy = { status: 'connected', protocol: 3, inventory: { state: 'ready', stale: false }, capabilities: ['secret_input'] } as RelayConnectionView;
 const hiddenInputFrame = (target: Agent): TerminalFrame => ({ paneId: target.pane_id, content: '', noEcho: true, format: 'plain', receivedAt: performance.now() });
 async function send() {
@@ -27,11 +27,8 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); relayStore.connectio
 it.each([
   ['claude', 'working', 'Claude Code'],
   ['codex', 'working', 'Codex'],
-  ['Pi Coding Agent', 'working', 'Pi'],
   ['omp', 'working', 'Oh My Pi'],
   ['opencode', 'working', 'OpenCode'],
-  ['pi', 'idle', ''],
-  ['pi', 'done', ''],
   ['cursor', 'working', ''],
 ])('uses the right prompt wording for %s (%s)', async (kind, status, steeringAgent) => {
   const target = { ...agent, agent: kind, status };
@@ -59,10 +56,10 @@ it.each([
   const prompt = screen.getByLabelText('Prompt');
   await fireEvent.input(prompt, { target: { value: text } });
   expect(prompt).toHaveAttribute('placeholder', steer ? 'Adds to task' : 'Type a reply…');
-  expect(prompt).toHaveAccessibleDescription(steer ? 'Pi is working. Send adds this to its current task.' : '');
+  expect(prompt).toHaveAccessibleDescription(steer ? 'Codex is working. Send adds this to its current task.' : '');
   await fireEvent.submit(screen.getByRole('form', { name: 'Send a prompt' }));
   expect(relayStore.sendToAgent).toHaveBeenCalledExactlyOnceWith(target, { type: 'submit_prompt', text });
-  expect(relayStore.showToast).toHaveBeenCalledWith(steer ? 'Sent. Pi will read it during its current task.' : 'Prompt sent.');
+  expect(relayStore.showToast).toHaveBeenCalledWith(steer ? 'Sent. Codex will read it during its current task.' : 'Prompt sent.');
 });
 
 it('hides busy-send guidance and blocks submission while an attachment uploads', async () => {
@@ -106,7 +103,7 @@ it.each([
 ] as const)('removes the busy hint for %s', async (_reason, unavailable) => {
   render(PromptComposer, { agent: { ...agent, status: 'working' } });
   const prompt = screen.getByLabelText('Prompt');
-  expect(prompt).toHaveAccessibleDescription('Pi is working. Send adds this to its current task.');
+  expect(prompt).toHaveAccessibleDescription('Codex is working. Send adds this to its current task.');
   relayStore.connections.set(new Map([[agent.relay_id, unavailable]]) as never);
   await tick();
   expect(prompt).toHaveAttribute('placeholder', 'Type a reply…');

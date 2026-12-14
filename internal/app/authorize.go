@@ -31,7 +31,7 @@ func authorizeAuthenticatedIdentity(identity transport.AuthenticatedIdentity, au
 		return &apiErr
 	}
 	switch action.Operation {
-	case "get_pi_prompt_capability", "send_pi_prompt_unconfirmed", "set_pi_integration", "interrupt_turn", "terminal_create":
+	case "get_pi_prompt_capability", "send_pi_prompt_unconfirmed", "get_pi_editor", "send_pi_editor", "set_pi_integration", "interrupt_turn", "terminal_create":
 		if !authenticated || identity.Role != string(protocol.RoleController) {
 			apiErr := protocol.NewApiError(protocol.ErrorReaderDenied, map[string]any{"operation": action.Operation})
 			return &apiErr

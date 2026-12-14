@@ -148,6 +148,8 @@ var actionCatalog = map[string]ActionMetadata{
 	"submit_prompt":              mutateAction(true, true),
 	"get_pi_prompt_capability":   readAction(),
 	"send_pi_prompt_unconfirmed": mutateAction(true, true),
+	"get_pi_editor":              readAction(),
+	"send_pi_editor":             mutateAction(true, true),
 	"tab_reorder":                mutateAction(true, true),
 	"terminal_create":            mutateAction(true, true),
 	"unwatch_pane":               readAction(),

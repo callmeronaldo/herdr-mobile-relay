@@ -37,7 +37,7 @@ records payload size and SHA-256 digest. Neither retains prompt, response, or
 upload content. A value answered at a no-echo
 terminal prompt is recorded by length alone — no digest, no keystrokes — so a
 low-entropy secret cannot be recovered from the trail; it is likewise absent
-from the activity journal. The file is mode `0600` inside a mode `0700`
+from the activity journal. Pi editor sends are also audited by length only. The file is mode `0600` inside a mode `0700`
 directory and rotates at 5 MiB with three retained rotations.
 
 ## Activity journal

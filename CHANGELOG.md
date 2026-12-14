@@ -26,6 +26,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Show the computer's Pi draft on the phone and submit only the reviewed text, preventing unseen desktop input from being sent with a phone reply.
 - Refresh recent recorded Pi messages and cached Kimi conversations after same-size edits even when file timestamps do not change.
 - Reject changed single-file history snapshots when older messages are edited, while keeping ordinary appends readable.
 - On macOS, restart the previous service when a plugin update fails and rolls back.

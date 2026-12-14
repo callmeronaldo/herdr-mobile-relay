@@ -36,6 +36,8 @@ func piFrameKeysAllowed(inbound protocol.Inbound) bool {
 	allowed := piPromptKeys
 	if inbound.Type == "set_pi_integration" {
 		allowed = piIntegrationKeys
+	} else if inbound.Type == "send_pi_editor" {
+		allowed = append(slices.Clone(piPromptKeys), "expected_revision")
 	}
 	var keys map[string]json.RawMessage
 	if json.Unmarshal(inbound.Raw, &keys) != nil {

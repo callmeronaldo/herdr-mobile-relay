@@ -564,6 +564,21 @@ slash commands such as `/new`, which keep the usual **Prompt sent.** confirmatio
 Other agents decide how to handle prompts sent while they work; the relay does
 not queue them.
 
+For a ready or working Pi, the composer reads the computer's current editor
+through Pi Integration. Desktop changes refresh the phone while its draft is
+unchanged. A mirrored desktop draft is read again when reopening; phone edits
+are saved locally with their computer baseline. Phone edits stay on the phone
+until Send, which submits the displayed text through Pi's editor and clears it
+there. If both drafts changed, choose the computer or phone text before sending;
+no text is merged automatically. A
+change at the computer during dispatch is refused. The Pi editor must still have
+focus and Pi Integration must be enabled and reloaded; there is no terminal-paste
+fallback. If delivery cannot be confirmed, the phone keeps the draft and fences
+another send until you check Pi. If the editor changes the supplied text, such
+as normalizing tabs, the bridge does not submit it and asks you to inspect Pi.
+An older phone app must load this update before sending to Pi through an updated
+relay.
+
 Visible Pi extension notices appear in both modes, including recent, older and
 live history. Only text from explicit `display:true` custom messages is shown;
 hidden messages and private details are excluded. For a blocked Pi pane with
@@ -585,7 +600,7 @@ with an error.
 Clearing browser data or using another browser loses these local markers. Other
 Terminal delivery fences remain page-memory-only. The updated bridge must be
 loaded by the relevant Pi session before this path is
-available. Ready/working panes and structured controls keep their normal routes.
+available. Structured controls keep their normal routes.
 
 Hidden prompts use the same masked, non-persisted field in both views and
 require the relay's `secret_input` capability. Ordinary draft persistence pauses

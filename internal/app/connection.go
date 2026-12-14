@@ -14,7 +14,7 @@ func (s *Server) effectiveCapabilitiesFor(herdrStatus herdr.ServerStatus) []stri
 	if eligible, _ := s.updateM.CanUpdate(); !eligible {
 		capabilities = slices.DeleteFunc(capabilities, func(capability string) bool { return capability == "self_update" })
 	}
-	capabilities = append(capabilities, "pi_prompt_unconfirmed")
+	capabilities = append(capabilities, "pi_prompt_unconfirmed", "pi_editor")
 	if s.cfg.IdleQuestionProbe {
 		capabilities = append(capabilities, protocol.IdleQuestionProbeCapability)
 	}
