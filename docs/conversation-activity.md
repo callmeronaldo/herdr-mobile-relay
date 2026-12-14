@@ -352,14 +352,15 @@ stock-runtime synthetic public-SDK fixture with private environment paths and a
 network guard. It is not an owner-account, interactive-TUI or physical-phone
 qualification. `tests/pi-live-tui.mjs` additionally exercises the stock CLI in
 private Bun PTYs in regular and fullscreen modes, with a synthetic provider,
-explicit extensions, private profiles and network guards. With
+explicit extensions, private profiles and network guards. It also reads an editor
+draft, rejects a stale revision and submits the selected text through the editor. With
 `PI_TEST_APP_FIXTURE` pointing to a privately compiled `internal/app` test binary,
 it additionally enrolls a private Chromium phone-sized context through the
 actual encrypted transport and history/update handlers. That fixture supplies
 synthetic inventory/process-info responses, uses actual Pi socket peers, and
-rejects phone-originated agent mutations. A private PTY keyboard prompt verifies
-that desktop input still reaches stock Pi while the browser is observing, and
-that the persisted user prompt arrives before assistant completion. Run only
+rejects phone-originated agent mutations. A private PTY draft and bridge
+submission verify the Pi input and its persisted prompt while the browser is
+observing, before assistant completion. Run only
 from a clean environment with private paths
 and existing local dependencies; it is opt-in, not part of default checks.
 Keep failed-run evidence and the exact tested source identity;

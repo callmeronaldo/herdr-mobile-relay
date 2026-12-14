@@ -10,7 +10,7 @@ import { loadPromptDraft } from '$lib/prompt-drafts';
 import { promptDispatchRestriction } from '$lib/terminal-input';
 import type { Agent, CommandResult, QuestionInteraction } from '$lib/types';
 
-const agent: Agent = { relay_id: 'conversation-controls', relay_label: 'Synthetic', raw_pane_id: 'pane', pane_id: 'conversation-controls::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' exact session/界 ', agent: 'pi', project: 'Synthetic', status: 'idle' };
+const agent: Agent = { relay_id: 'conversation-controls', relay_label: 'Synthetic', raw_pane_id: 'pane', pane_id: 'conversation-controls::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' exact session/界 ', agent: 'claude', project: 'Synthetic', status: 'idle' };
 const connection = { status: 'connected', capabilities: ['manual_terminal_input', 'secret_input'], inventory: { state: 'ready', stale: false } };
 const receipt = { type: 'command_result', request_id: 'controls', ok: true, phase: 'completed' } as CommandResult;
 const frame = (current = agent, noEcho: boolean | undefined = false) => ({ paneId: current.pane_id, target: targetRefForAgent(current), inputTarget: targetRefForAgent(current), content: 'RAW TERMINAL PREVIEW\n> ', format: 'plain' as const, receivedAt: performance.now(), readStartedAt: performance.now(), noEcho });

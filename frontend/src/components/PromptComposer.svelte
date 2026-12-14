@@ -5,7 +5,7 @@
   import AttachmentProgress from '$components/AttachmentProgress.svelte';
   import Button from '$components/ui/Button.svelte';
   import { attachmentsAvailable, slashCommandsAvailable, promptAutocorrect, promptSpellcheck } from '$lib/composer-policy';
-  import { clearPromptDraft, loadPromptDraft, promptComposerScope, savePromptDraft } from '$lib/prompt-drafts';
+  import { clearPromptDraft, clearPromptDraftIfUnchanged, loadPromptDraftState, promptComposerScope, savePromptDraft } from '$lib/prompt-drafts';
   import { agentKind } from '$lib/agents';
   import { interfaceSize, readRecentSlashCommands, recordRecentSlashCommand } from '$lib/preferences';
   import { relayProtocolError } from '$lib/protocol';
@@ -16,7 +16,7 @@
   import { terminalDraftState } from '$lib/terminal-draft-state.svelte';
   import { terminalInputGate } from '$lib/terminal-input-gate.svelte';
   import { paneActive, pollPane } from '$lib/pane-activity.svelte';
-  import { piPromptTarget, validPiPromptText, type PiPromptCapability } from '$lib/pi-prompt.svelte';
+  import { piEditorTarget, piPromptTarget, validPiEditorText, validPiPromptText, type PiEditorSnapshot, type PiPromptCapability } from '$lib/pi-prompt.svelte';
   import { promptDispatchRestriction } from '$lib/terminal-input';
   import { inputContextIdentity } from '$lib/input-target-state';
   import { guardReload, holdReloadsWhileSending } from '$lib/reload-guard';
@@ -46,9 +46,17 @@
   const dispatchBlocked = $derived(secretState.secretReady ? '' : restriction);
   const inputGate = terminalInputGate(() => agent);
   const piDelivery = $derived(inputGate.piDelivery);
+  let seenEditorSubmission = untrack(() => piDelivery.editorSubmission);
   const deliveryBlocked = $derived(inputGate.blocked);
   let piCapability = $state.raw<PiPromptCapability | null>(null);
   let piCapabilityTick = $state(0);
+  let editorSnapshot = $state.raw<PiEditorSnapshot | null>(null);
+  let editorRevision = $state('');
+  let editorDraft = $state('');
+  let editorLoaded = $state(false);
+  let editorDirty = $state(false);
+  let editorConflict = $state(false);
+  let editorTick = $state(0);
   const bridgeReady = $derived.by(() => {
     void piCapabilityTick;
     void connection;
@@ -56,7 +64,15 @@
       && !noEchoDraftTainted && draftPersistenceAllowed && dispatchBlocked === promptDispatchRestriction(agent)
       && relayStore.piPromptReady(agent, piCapability, frame);
   });
-  const promptBlocked = $derived(Boolean(dispatchBlocked) && !bridgeReady);
+  const normalPi = $derived(agentKind(agent.agent) === 'pi' && !submitAdapter && !dispatchBlocked);
+  const editorReady = $derived.by(() => {
+    void editorTick;
+    void connection;
+    return normalPi && !readOnly && paneActive.current && !deliveryBlocked && !noEchoActive
+      && !noEchoDraftTainted && draftPersistenceAllowed && !editorConflict && editorLoaded
+      && relayStore.piEditorReady(agent, editorSnapshot, frame);
+  });
+  const promptBlocked = $derived((Boolean(dispatchBlocked) && !bridgeReady) || (normalPi && !editorReady));
   let sendingSecret = $state(false);
   onMount(() => guardReload(() => (secretValue || composer && noEchoDraftTainted ? 'draft' : null)));
   let noEchoDraftBaseline: string | null = null;
@@ -84,6 +100,64 @@
     return () => { cancelled = true; clearInterval(timer); };
   });
 
+  const editorProbeKey = $derived(paneActive.current && !readOnly && !sending && !deliveryBlocked && normalPi && piEditorTarget(agent)
+    && draftPersistenceAllowed && connection?.status === 'connected' && connection.capabilities.includes('pi_editor')
+    ? slashCatalogIdentity : '');
+  $effect(() => {
+    const key = editorProbeKey;
+    editorSnapshot = null;
+    if (!key) return;
+    let cancelled = false;
+    let pending = false;
+    const target = untrack(() => ({ ...agent }));
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const snapshot = await relayStore.loadPiEditor(target);
+        if (cancelled) return;
+        editorSnapshot = snapshot;
+        relayStore.readPane(target, false, 30);
+        if (sending || piDelivery.pending || piDelivery.uncertain) return;
+        editorDraft = snapshot.draft;
+        if (!editorLoaded) {
+          editorLoaded = true;
+          editorConflict = composer !== snapshot.draft && (editorRevision
+            ? editorRevision !== snapshot.revision
+            : Boolean(snapshot.draft && (composer || editorDirty)));
+          if (!editorConflict) editorRevision = snapshot.revision;
+          if (!composer && !editorDirty) composer = snapshot.draft;
+          editorDirty = composer !== snapshot.draft;
+        } else if (snapshot.revision !== editorRevision) {
+          if (editorDirty && composer !== snapshot.draft) editorConflict = true;
+          else {
+            composer = snapshot.draft;
+            editorRevision = snapshot.revision;
+            editorDirty = false;
+            editorConflict = false;
+          }
+        }
+      } catch { if (!cancelled) editorSnapshot = null; }
+      finally { pending = false; }
+    };
+    void untrack(refresh);
+    const timer = setInterval(() => { editorTick += 1; void refresh(); }, 2_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  });
+
+  $effect(() => {
+    const submission = piDelivery.editorSubmission;
+    if (submission === seenEditorSubmission) return;
+    seenEditorSubmission = submission;
+    if (!submission) return;
+    untrack(() => {
+      if (submission.unchanged && composer === submission.text) composer = '';
+      editorLoaded = false;
+      editorDirty = !submission.unchanged || Boolean(composer);
+      editorConflict = false;
+    });
+  });
+
   let attachOpen = $state(false);
   let attachTrigger = $state<HTMLButtonElement>();
   let uploadStatus = $state('');
@@ -108,7 +182,8 @@
 
   const MAX_VISIBLE_SLASH_COMMANDS = 200;
   const slashQuery = $derived(composer.startsWith('/') && !/\s/.test(composer) ? composer.slice(1).toLocaleLowerCase() : null);
-  const slashMenuOpen = $derived(slashCommandsAvailable && !inputLocked && slashQuery !== null && dismissedSlashQuery !== composer);
+  const slashMenuOpen = $derived(slashCommandsAvailable && !readOnly && !noEchoActive && !deliveryBlocked && !attachmentsBlocked
+    && (!dispatchBlocked || bridgeReady) && slashQuery !== null && dismissedSlashQuery !== composer);
   const slashAgentKind = $derived(agentKind(agent.agent));
   const recentSlashCommands = $derived.by(() => {
     const kind = slashAgentKind;
@@ -167,10 +242,17 @@
     const identity = promptComposerScope(agent);
     if (identity === draftTarget) return;
     draftTarget = identity;
+    seenEditorSubmission = untrack(() => piDelivery.editorSubmission);
     composer = '';
     draftRestored = false;
     noEchoDraftBaseline = null;
     noEchoDraftTainted = false;
+    editorSnapshot = null;
+    editorRevision = '';
+    editorDraft = '';
+    editorLoaded = false;
+    editorDirty = false;
+    editorConflict = false;
   });
 
   $effect(() => {
@@ -185,14 +267,26 @@
     noEchoDraftBaseline = null;
     if (!draftRestored) {
       draftRestored = true;
-      if (!composer && !noEchoDraftTainted) composer = untrack(() => loadPromptDraft(agent));
+      if (!composer && !noEchoDraftTainted) {
+        const draft = untrack(() => loadPromptDraftState(agent));
+        if (draft) {
+          composer = draft.text;
+          if (agentKind(agent.agent) === 'pi') { editorRevision = draft.editorRevision || ''; editorDirty = true; }
+        }
+      }
     }
     if (!composer) noEchoDraftTainted = false;
     if (noEchoDraftTainted) {
       draftPersistenceWarning = NOT_PERSISTED_AT_HIDDEN_PROMPT;
       return;
     }
-    const result = savePromptDraft(agent, composer);
+    if (normalPi && editorLoaded && !editorDirty && !editorConflict && !sending && !deliveryBlocked) {
+      clearPromptDraft(agent);
+      draftPersistenceWarning = '';
+      return;
+    }
+    const pi = agentKind(agent.agent) === 'pi';
+    const result = savePromptDraft(agent, composer, Date.now(), { editorRevision: pi ? editorRevision : '', keepEmpty: pi && editorDirty });
     draftPersistenceError = result === 'too-large' || result === 'unavailable';
     draftPersistenceWarning = result === 'too-large'
       ? 'This draft is too large to persist; it survives pane switches but not closing the app.'
@@ -267,6 +361,12 @@
     const text = promptText;
     if (!canSend || !text) return;
     const bridge = Boolean(dispatchBlocked && bridgeReady);
+    const editor = normalPi;
+    if (editor && (!editorReady || !editorSnapshot || !frame)) return;
+    if (editor && !validPiEditorText(text)) {
+      relayStore.showToast('Pi prompts must contain text, be at most 100,000 characters, and have no unsupported control characters.', true);
+      return;
+    }
     if (bridge && (!validPiPromptText(text) || !piCapability || !frame)) {
       relayStore.showToast('Pi prompts must be text only and at most 100,000 bytes.', true);
       return;
@@ -278,14 +378,30 @@
     }
     const target = { ...agent };
     const identity = targetRef!;
+    const delivery = piDelivery;
+    const editorEditVersion = delivery.editorEditVersion;
     let sentMessage = adapter?.sentMessage || busySend?.sentMessage || 'Prompt sent.';
     const catalogTarget = slashCatalogIdentity;
     sending = true;
-    composer = '';
-    clearPromptDraft(target);
+    if (editor) savePromptDraft(target, submittedDraft, Date.now(), { editorRevision });
+    else {
+      composer = '';
+      clearPromptDraft(target);
+    }
     const sent = holdReloadsWhileSending();
     try {
-      if (bridge) await relayStore.sendPiPrompt(target, text, piCapability!, frame!);
+      if (editor) {
+        const result = await relayStore.sendPiEditor(target, text, editorSnapshot!, editorRevision, frame!);
+        if (result.phase === 'completed') {
+          const unchanged = delivery.editorEditVersion === editorEditVersion;
+          if (unchanged) clearPromptDraftIfUnchanged(target, submittedDraft);
+          delivery.completeEditor(submittedDraft, unchanged);
+          const command = promptSlashCommand(text);
+          if (command && slashCatalogTarget === catalogTarget && slashCatalog.commands.some((entry) => entry.command === command)) {
+            recordRecentSlashCommand(target.agent, command);
+          }
+        }
+      } else if (bridge) await relayStore.sendPiPrompt(target, text, piCapability!, frame!);
       else if (adapter) await adapter.send(target, text);
       else {
         const result = await relayStore.sendToAgent(target, { type: 'submit_prompt', text });
@@ -295,7 +411,7 @@
           recordRecentSlashCommand(target.agent, command);
         }
       }
-      if (!bridge) relayStore.showToast(sentMessage);
+      if (!bridge && (!editor || !delivery.uncertain)) relayStore.showToast(sentMessage);
       if (mounted && targetRefMatchesAgent(identity, agent)) {
         uploadStatus = '';
         uploadError = false;
@@ -303,7 +419,8 @@
       }
     } catch (error) {
       const unknown = dispatchFlag(error, 'dispatched_unknown');
-      if (mounted && targetRefMatchesAgent(identity, agent) && !composer && !unknown
+      if (editor && dispatchFlag(error, 'draft_conflict')) editorConflict = true;
+      if (!editor && mounted && targetRefMatchesAgent(identity, agent) && !composer && !unknown
         && (!adapter?.filter || dispatchFlag(error, 'not_started'))) composer = submittedDraft;
       const detail = error instanceof Error ? error.message : adapter?.failureMessage || 'Prompt could not be sent.';
       if (!bridge || !unknown) relayStore.showToast(unknown ? `${detail} Check the terminal before sending again.` : detail, true);
@@ -345,16 +462,27 @@
   }
 
   function composerInput(event: Event) {
+    if (agentKind(agent.agent) === 'pi') piDelivery.editorChanged();
     draftRestored = true;
-    if ((noEchoActive || !draftPersistenceAllowed) && (event.currentTarget as HTMLTextAreaElement).value !== noEchoDraftBaseline) noEchoDraftTainted = true;
+    const value = (event.currentTarget as HTMLTextAreaElement).value;
+    if (normalPi) {
+      editorDirty = !editorLoaded || value !== editorDraft;
+      if (!value && editorDirty && draftPersistenceAllowed && !noEchoActive && !noEchoDraftTainted) {
+        savePromptDraft(agent, '', Date.now(), { editorRevision, keepEmpty: true });
+      }
+    }
+    if ((noEchoActive || !draftPersistenceAllowed) && value !== noEchoDraftBaseline) noEchoDraftTainted = true;
     if (dismissedSlashQuery !== composer) dismissedSlashQuery = null;
     activeSlashIndex = 0;
   }
 
   function clearComposer() {
+    if (agentKind(agent.agent) === 'pi') piDelivery.editorChanged();
     draftRestored = true;
+    if (normalPi) editorDirty = !editorLoaded || Boolean(editorDraft);
     noEchoDraftTainted = false;
-    clearPromptDraft(agent);
+    if (normalPi && editorDirty && draftPersistenceAllowed && !noEchoActive) savePromptDraft(agent, '', Date.now(), { editorRevision, keepEmpty: true });
+    else clearPromptDraft(agent);
     composer = '';
     uploadStatus = '';
     uploadError = false;
@@ -363,7 +491,9 @@
   }
 
   async function openSlashMenu() {
+    if (agentKind(agent.agent) === 'pi') piDelivery.editorChanged();
     composer = '/';
+    if (normalPi) editorDirty = composer !== editorDraft;
     dismissedSlashQuery = null;
     draftRestored = true;
     activeSlashIndex = 0;
@@ -383,7 +513,9 @@
   }
 
   async function selectSlashCommand(command: SlashCommand) {
+    if (agentKind(agent.agent) === 'pi') piDelivery.editorChanged();
     composer = `${command.command}${command.argument_hint ? ' ' : ''}`;
+    if (normalPi) editorDirty = composer !== editorDraft;
     dismissedSlashQuery = composer;
     activeSlashIndex = 0;
     await tick();
@@ -434,7 +566,9 @@
       return;
     }
     const prefix = composer && !composer.endsWith('\n') ? '\n' : '';
+    if (agentKind(agent.agent) === 'pi') piDelivery.editorChanged();
     composer += `${prefix}${attachments.map((attachment) => `Attachment: ${attachment.ref}`).join('\n')}\n`;
+    if (normalPi) editorDirty = composer !== editorDraft;
     uploadStatus = `Attached ${attachments.map((attachment) => attachment.name).join(', ')}${rejected.length ? `; ${rejected.length} rejected` : ''}`;
     uploadError = rejected.length > 0;
     if (!rejected.length) attachmentSnapshot = null;
@@ -570,7 +704,7 @@
       bind:this={composerElement}
       bind:value={composer}
       rows="1"
-      disabled={readOnly}
+      disabled={readOnly || (normalPi && sending)}
       placeholder={busySend?.placeholder ?? placeholder}
       role="combobox"
       aria-label="Prompt"
@@ -728,6 +862,16 @@
     </form>
     {#if !readOnly && attachmentSnapshot?.items.length}
       <AttachmentProgress snapshot={attachmentSnapshot} restartDisabled={attachmentsLocked || sending} oncancel={cancelAttachmentUpload} onrestart={restartAttachmentUpload} />
+    {/if}
+    {#if normalPi && editorConflict && editorSnapshot}
+      <div class="hint" role="alert">
+        <p>The computer draft changed. Choose which draft to use before sending.</p>
+        <details><summary>Computer draft</summary><pre style="max-height:12rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere">{editorDraft}</pre></details>
+        <button type="button" onclick={() => { composer = editorDraft; editorRevision = editorSnapshot!.revision; editorDirty = false; editorConflict = false; }}>Use computer draft</button>
+        <button type="button" onclick={() => { editorRevision = editorSnapshot!.revision; editorDirty = composer !== editorDraft; editorConflict = false; }}>Keep phone draft and replace computer draft</button>
+      </div>
+    {:else if normalPi && !editorReady && !piDelivery.uncertain && !readOnly}
+      <p class="hint" role="status">Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.</p>
     {/if}
     {#if !readOnly && piDelivery.uncertain}
       <div class="hint" role="status">

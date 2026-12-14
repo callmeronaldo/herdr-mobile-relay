@@ -5,7 +5,7 @@ import { releasePendingResources, resetPendingDeadline, registerPendingOperation
 import { dispatchFlag } from './composer';
 import { inputContextIdentity } from './input-target-state';
 import { terminalInputDelivery } from './terminal-input-delivery.svelte';
-import { piPromptTarget, piPromptDelivery, validPiPromptText, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
+import { piEditorTarget, piPromptTarget, piPromptDelivery, validPiEditorText, validPiPromptText, type PiEditorSnapshot, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
 import { clearConversationPreviews, clearConversationPreviewsForRelay } from './conversation-cache-control';
 import { normalizeConversationBatch, normalizeConversationPage, normalizeConversationToolDetail } from './conversation-page';
 import {
@@ -166,6 +166,8 @@ const INVENTORY_REQUIRED_COMMANDS: Record<string, true> = {
   respond: true,
   clarify_question: true,
   submit_prompt: true,
+  get_pi_editor: true,
+  send_pi_editor: true,
   send_keys: true,
   send_input: true,
   send_terminal_text: true,
@@ -1504,7 +1506,7 @@ class RelayStore {
       error.code = 'request_cancelled';
       return Promise.reject(error);
     }
-    const requestId = payload.type === 'send_pi_prompt_unconfirmed'
+    const requestId = payload.type === 'send_pi_prompt_unconfirmed' || payload.type === 'send_pi_editor'
       ? `${String(payload.pi_prompt_lease?.incarnation || '')}_${commandRequestId()}`
       : commandRequestId();
     return this.sendPending<PendingRequest, CommandResult>({
@@ -1732,6 +1734,93 @@ class RelayStore {
       pane_id: agent.raw_pane_id,
       ...identity,
     }, timeoutMs, false, signal, onStream);
+  }
+
+  async loadPiEditor(agent: Agent): Promise<PiEditorSnapshot> {
+    const connection = this.connectionsValue.get(agent.relay_id);
+    const target = targetRefForAgent(agent);
+    const observedAt = performance.now();
+    if (!target || !piEditorTarget(agent) || connection?.status !== 'connected'
+      || !connection.capabilities.includes('pi_editor') || this.deviceCredential(agent.relay_id)?.role !== 'controller') {
+      throw new CommandError('Pi editor is unavailable');
+    }
+    const transport = connection.transport;
+    const result = await this.sendToAgent(agent, { type: 'get_pi_editor' });
+    const lease = result.data?.lease as PiPromptLease | undefined;
+    const draft = result.data?.draft;
+    const revision = result.data?.revision;
+    if (connection !== this.connectionsValue.get(agent.relay_id) || connection.status !== 'connected' || transport !== connection.transport
+      || result.data?.capability !== 'pi_editor' || !lease || lease.pane !== target.pane_id
+      || lease.session !== target.agent_session_id || !/^[a-f0-9]{64}$/.test(lease.instance) || !Number.isInteger(lease.pid) || lease.pid <= 0
+      || typeof lease.connection !== 'string' || !lease.connection || typeof lease.target_key !== 'string'
+      || typeof lease.token !== 'string' || lease.token.length !== 36 || typeof lease.incarnation !== 'string' || lease.incarnation.length !== 36
+      || typeof draft !== 'string' || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) {
+      throw new CommandError('Pi editor target changed');
+    }
+    return { lease, target, observedAt, connection, transport, draft, revision };
+  }
+
+  piEditorReady(agent: Agent, snapshot: PiEditorSnapshot | null, frame?: TerminalFrame): boolean {
+    const connection = this.connectionsValue.get(agent.relay_id);
+    const now = performance.now();
+    const age = now - (frame?.receivedAt ?? NaN);
+    const snapshotAge = now - (snapshot?.observedAt ?? NaN);
+    return Boolean(snapshot && piEditorTarget(agent) && targetRefMatchesAgent(snapshot.target, agent)
+      && snapshotAge >= 0 && snapshotAge < 10_000 && snapshot.connection === connection
+      && connection?.status === 'connected' && snapshot.transport === connection.transport
+      && connection.capabilities.includes('pi_editor') && this.deviceCredential(agent.relay_id)?.role === 'controller'
+      && !this.hidden && document.visibilityState !== 'hidden' && frame && frame.noEcho === false
+      && frame === this.panes.currentFrame(agent.pane_id) && this.panes.observedConnection(frame) === connection
+      && frame.target && targetRefMatchesAgent(frame.target, agent) && age >= 0 && age < 3_000
+      && Number.isFinite(frame.readStartedAt) && frame.readStartedAt! > snapshot.observedAt);
+  }
+
+  waitForPiEditorFrame(agent: Agent, snapshot: PiEditorSnapshot): Promise<TerminalFrame> {
+    return new Promise((resolve, reject) => {
+      let unsubscribe = () => {};
+      let settled = false;
+      const timer = setTimeout(() => {
+        settled = true;
+        unsubscribe();
+        reject(new CommandError('Wait for a fresh Pi editor state.'));
+      }, 3_000);
+      const stop = this.terminalFrames.subscribe(frames => {
+        const frame = frames.get(agent.pane_id);
+        if (!frame || !this.piEditorReady(agent, snapshot, frame)) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(frame);
+      });
+      unsubscribe = stop;
+      if (settled) stop();
+      else this.readPane(agent, true, 30);
+    });
+  }
+
+  async sendPiEditor(agent: Agent, text: string, snapshot: PiEditorSnapshot, revision: string, frame: TerminalFrame): Promise<CommandResult> {
+    const delivery = piPromptDelivery(agent);
+    const result = await delivery.withLock(async () => {
+      if (!this.piEditorReady(agent, snapshot, frame) || !validPiEditorText(text)) {
+        throw Object.assign(new CommandError('Wait for a fresh Pi editor state.'), { data: { not_started: true } });
+      }
+      if (!delivery.begin()) return;
+      let uncertain = true;
+      let sentAt = 0;
+      try {
+        const result = await this.sendToAgent(agent, { type: 'send_pi_editor', text, expected_revision: revision, pi_prompt_lease: snapshot.lease });
+        uncertain = result.phase !== 'completed';
+        sentAt = result.phase === 'unconfirmed' && Number.isFinite(result.data?.sent_at) ? result.data!.sent_at : 0;
+        return result;
+      } catch (error) {
+        uncertain = dispatchFlag(error, 'dispatched_unknown');
+        throw error;
+      } finally {
+        delivery.finish(uncertain, sentAt);
+      }
+    });
+    if (!result) throw Object.assign(new CommandError(delivery.error || 'Check the previous Pi send first.'), { data: { not_started: true } });
+    return result;
   }
 
   async loadPiPromptCapability(agent: Agent): Promise<PiPromptCapability> {
