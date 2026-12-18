@@ -7,6 +7,7 @@
   import { isAgentView, paneViewPreferenceKey } from '$lib/agent-view';
   import { agentKind, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
   import { defaultAgentView, paneAgentViewOverrides, setPaneAgentView } from '$lib/preferences';
+  import { targetRefMatchesAgent } from '$lib/resource-id';
   import { replaceView } from '$lib/router';
   import { relayStore } from '$lib/store';
   import type { Agent } from '$lib/types';
@@ -31,7 +32,7 @@
   const inheritedPaneViewLabel = $derived(`Use default (${$defaultAgentView === 'conversation' ? 'Conversation' : 'Terminal'})`);
 
   const sessionRenameAvailable = $derived(Boolean(
-    agent && agentKind(agent.agent) !== 'opencode',
+    agent && !agent.shell && agentKind(agent.agent) !== 'opencode',
   ));
 
   $effect(() => {
@@ -134,9 +135,19 @@
     if (!agent || readOnly || !sessionRenameAvailable) return;
     const value = nextName();
     if (!value) return;
+    const target = { ...agent };
     busy = true;
     try {
-      await relayStore.sendToAgent(agent, { type: 'submit_prompt', text: `/rename ${value}` });
+      if (agentKind(target.agent) === 'pi') {
+        const snapshot = await relayStore.loadPiEditor(target);
+        if (snapshot.draft) throw new Error('The computer has an unsent Pi draft. Finish it before renaming.');
+        const frame = await relayStore.waitForPiEditorFrame(target, snapshot);
+        if (!open || !agent || !targetRefMatchesAgent(snapshot.target, agent)) throw new Error('Pi target changed; rename was not sent.');
+        const result = await relayStore.sendPiEditor(target, `/rename ${value}`, snapshot, snapshot.revision, frame);
+        if (result.phase !== 'completed') throw new Error('Pi rename was not confirmed. Check Pi before sending again.');
+      } else {
+        await relayStore.sendToAgent(target, { type: 'submit_prompt', text: `/rename ${value}` });
+      }
       open = false;
       relayStore.showToast(`Session rename sent for ${value}.`);
     } catch (error) {
@@ -185,7 +196,7 @@
     try {
       await relayStore.sendToAgent(agent, { type: 'agent_stop' });
       open = false;
-      relayStore.showToast('Agent stopped.');
+      relayStore.showToast(agent.shell ? 'Terminal closed.' : 'Agent stopped.');
       replaceView({ view: 'agents' });
     } catch (error) {
       relayStore.showToast((error as Error).message, true);
@@ -195,7 +206,7 @@
   }
 </script>
 
-<AppDialog id="manage-agent-dialog" bind:open title="Manage Agent" description={agent ? `${displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
+<AppDialog id="manage-agent-dialog" bind:open title={agent?.shell ? 'Manage Terminal' : 'Manage Agent'} description={agent ? `${displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
   {#if renameMode}
     <form class="form-stack" onsubmit={(event) => {
       event.preventDefault();
@@ -213,7 +224,7 @@
     <div bind:this={confirmPanel} class="form-stack">
       <p class="warning" role="alert">
         {confirming === 'stop'
-          ? 'Stop this agent? Its pane closes on the computer.'
+          ? (agent?.shell ? 'Close this terminal on the computer?' : 'Stop this agent? Its pane closes on the computer.')
           : 'Clear this agent? A fresh agent starts in the same working directory.'}
       </p>
       <div class="dialog-actions">
@@ -229,6 +240,7 @@
     <ManageKeyRow>
       {#snippet children(editKeyRow)}
         <div bind:this={actionMenu} class="form-stack">
+          {#if !agent?.shell}
           <label for="pane-default-view">Default View</label>
           <select
             id="pane-default-view"
@@ -248,17 +260,18 @@
               A stable pane identity is unavailable, so this preference cannot be saved yet.
             {/if}
           </p>
+          {/if}
           <div class="dialog-actions">
-            {#if capabilities.includes('tab_rename')}
+            {#if !agent?.shell && capabilities.includes('tab_rename')}
               <Button data-rename-action="tab" disabled={busy || readOnly} onclick={() => beginRename('tab')}>Rename Tab</Button>
             {/if}
             {#if sessionRenameAvailable}
               <Button data-rename-action="session" variant="secondary" disabled={busy || readOnly} onclick={() => beginRename('session')}>Rename Session</Button>
             {/if}
-            {#if capabilities.includes('agent_launch')}
+            {#if !agent?.shell && capabilities.includes('agent_launch')}
               <Button data-confirm-action="clear" variant="secondary" disabled={busy || readOnly} onclick={clearAgent}>Clear Agent</Button>
             {/if}
-            <Button data-confirm-action="stop" variant="danger" disabled={busy || readOnly} onclick={stopAgent}>Stop Agent</Button>
+            <Button data-confirm-action="stop" variant="danger" disabled={busy || readOnly} onclick={stopAgent}>{agent?.shell ? 'Close Terminal' : 'Stop Agent'}</Button>
             {@render editKeyRow()}
             <Button variant="ghost" disabled={busy} onclick={() => { open = false; }}>Close</Button>
           </div>

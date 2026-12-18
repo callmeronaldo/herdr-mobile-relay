@@ -1,7 +1,7 @@
 import { CommandError } from './command-error';
 import { parseWireSafeInteger } from './protocol';
 import { isRecord } from './record';
-import type { ConversationEditDiff, ConversationPage, OmoTodoState } from './types';
+import type { ConversationEditDiff, ConversationPage, ConversationTool, OmoTodoState } from './types';
 
 function normalizeOmoTodoState(value: unknown): OmoTodoState | undefined {
   if (!isRecord(value)) return undefined;
@@ -68,7 +68,18 @@ export function normalizeConversationBatch(value: unknown, editDiffs = false): i
     invalidBrowse();
   }
   const page = normalizeConversationPage({ available: true, has_more: false, entries: entries || [], state: 'ready', mode: 'recent', source_revision: raw.source_revision }, editDiffs);
-  return { subscriptionId: browseString(raw.subscription_id, 128, true), kind: raw.kind, sourceRevision: page.sourceRevision || '', sequence: browseCount(raw.sequence), entries: page.entries, remove: raw.remove.map((id: unknown) => browseString(id, 256, true)), state: browseString(raw.state, 32), capabilities: conversationCapabilities(raw.capabilities) };
+  const textPatches = raw.text_patches == null ? undefined : (() => {
+    if (raw.kind !== 'batch' || !Array.isArray(raw.text_patches) || raw.text_patches.length > 16) invalidBrowse();
+    return raw.text_patches.map((value: unknown) => {
+      const patch = browseRecord(value, true)!;
+      const id = browseString(patch.id, 256, true);
+      const baseBytes = patch.base_bytes;
+      const append = browseString(patch.append, 65536, true);
+      if (!id.startsWith('live:') || !Number.isSafeInteger(baseBytes) || baseBytes < 256 || baseBytes + encoder.encode(append).length > 65536) invalidBrowse();
+      return { id, baseBytes, append };
+    });
+  })();
+  return { ...(textPatches ? { textPatches } : {}), subscriptionId: browseString(raw.subscription_id, 128, true), kind: raw.kind, sourceRevision: page.sourceRevision || '', sequence: browseCount(raw.sequence), entries: page.entries, remove: raw.remove.map((id: unknown) => browseString(id, 256, true)), state: browseString(raw.state, 32), capabilities: conversationCapabilities(raw.capabilities) };
 }
 
 function invalidBrowse(): never {
@@ -139,6 +150,29 @@ function normalizeEditDiff(value: unknown): ConversationEditDiff | undefined {
   return { kind, path, added, removed, text, truncated };
 }
 
+function normalizeConversationTool(value: unknown, editDiffs: boolean): ConversationTool | undefined {
+  const tool = browseRecord(value);
+  if (!tool) return;
+  const diff = toolEditDiff(tool, editDiffs);
+  const detailRef = tool.detail_ref == null ? undefined : browseString(tool.detail_ref, 43, true);
+  if (detailRef && !/^[A-Za-z0-9_-]{43}$/u.test(detailRef)) invalidBrowse();
+  return {
+    ...(diff ? { diff } : {}),
+    id: browseIdentity(tool.id, 256), name: browseText(tool.name, 160) || 'Tool',
+    input: browseText(tool.input, 1_048_576), output: browseText(tool.output, 1_048_576),
+    ...(tool.state === 'running' || tool.state === 'completed' || tool.state === 'failed' ? { state: tool.state } : {}),
+    ...(typeof tool.parent_id === 'string' ? { parentId: browseIdentity(tool.parent_id, 256) } : {}),
+    ...(detailRef ? { detailRef, summary: browseText(tool.summary, 128) } : {}),
+    error: tool.error === true, truncated: tool.truncated === true,
+  };
+}
+
+export function normalizeConversationToolDetail(value: unknown, editDiffs = false): ConversationTool {
+  const tool = normalizeConversationTool(value, editDiffs);
+  if (!tool || tool.detailRef || !browseRecord(value)?.name) invalidBrowse();
+  return tool;
+}
+
 export function normalizeConversationPage(value: unknown, editDiffs = false): ConversationPage {
   const data = browseRecord(value, true)!;
   if (typeof data.available !== 'boolean' || typeof data.has_more !== 'boolean' || !Array.isArray(data.entries) || data.entries.length > 200) invalidBrowse();
@@ -147,17 +181,8 @@ export function normalizeConversationPage(value: unknown, editDiffs = false): Co
     if (!entry || (entry.role !== 'user' && entry.role !== 'assistant')) return [];
     const text = browseText(entry.text, 1_048_576);
     const tools = (Array.isArray(entry.tools) ? entry.tools : []).slice(0, 128).flatMap((candidateTool: unknown) => {
-      const tool = browseRecord(candidateTool);
-      if (!tool) return [];
-      const diff = toolEditDiff(tool, editDiffs);
-      return [{
-        ...(diff ? { diff } : {}),
-        id: browseIdentity(tool.id, 256), name: browseText(tool.name, 160) || 'Tool',
-        input: browseText(tool.input, 1_048_576), output: browseText(tool.output, 1_048_576),
-        ...(tool.state === 'running' || tool.state === 'completed' || tool.state === 'failed' ? { state: tool.state } : {}),
-        ...(typeof tool.parent_id === 'string' ? { parentId: browseIdentity(tool.parent_id, 256) } : {}),
-        error: tool.error === true, truncated: tool.truncated === true,
-      }];
+      const tool = normalizeConversationTool(candidateTool, editDiffs);
+      return tool ? [tool] : [];
     });
     const normalized = {
       ...(entry.kind === 'compaction' || entry.kind === 'notice' ? { kind: entry.kind } : {}),

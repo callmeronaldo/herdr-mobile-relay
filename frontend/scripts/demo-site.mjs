@@ -29,6 +29,7 @@ const variants = new Map(Object.entries({
   'lib/terminal-key-messages.ts': 'terminal-key-messages.ts',
   'lib/rich-output.ts': 'rich-output.ts',
   'lib/markdown.ts': 'markdown.ts',
+  'lib/chat-copy.ts': 'chat-copy.ts',
   'components/SettingsView.svelte': 'Settings.svelte',
   'components/QuestionForm.svelte': 'RolloutQuestion.svelte',
   'components/WorkspaceManager.svelte': 'Workspaces.svelte',

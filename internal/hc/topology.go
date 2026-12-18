@@ -19,6 +19,7 @@ type terminal struct {
 	PID        *int              `json:"pid"`
 	CreatedMS  uint64            `json:"created_ms"`
 	State      string            `json:"state"`
+	ExitCode   *int              `json:"exit_code"`
 	Labels     map[string]string `json:"labels"`
 	Name       string            `json:"name"`
 	Title      string            `json:"title"`
@@ -60,6 +61,7 @@ func (c *Client) pane(t terminal) herdr.Pane {
 		ID: t.Address, TerminalID: fmt.Sprintf("%s:%d:%d", t.Address, *t.PID, t.CreatedMS),
 		WorkspaceID: t.Labels["herdr.space"], TabID: t.Labels["herdr.tab"],
 		Name: t.Name, Status: "unknown", Cwd: t.Cwd, Revision: revision,
+		MobileLabel: t.Labels[mobileShareLabel],
 	}
 	p.TerminalTurn = t.Turn
 	if t.Turn != nil {

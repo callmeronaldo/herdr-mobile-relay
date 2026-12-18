@@ -582,7 +582,7 @@ update_launchd_release_paths() {
 
 require_user_service_context() {
     if [ "$(id -u)" -ne 0 ]; then
-        return
+        return 0
     fi
 
     echo "Refusing to manage the Herdr Mobile Relay user service as root." >&2
@@ -727,8 +727,8 @@ pause_before_close() {
     fi
 }
 
-# Wrangler refuses to start on an older Node, and npx only says so after a long
-# download, so every candidate below is version-checked before it is offered.
+# Wrangler needs Node 22 or newer. Core launches can use the same discovery
+# without requiring npx by passing 0 as the second argument.
 NODE_MIN_MAJOR=22
 
 node_major_version() {
@@ -750,6 +750,7 @@ node_major_version() {
 # recording, and honour what a previous run already recorded.
 node_bin_dir() {
     local env_file="${1:-}"
+    local require_npx="${2:-1}"
     local candidate
     local major
     local recorded=""
@@ -778,7 +779,10 @@ node_bin_dir() {
             /*) ;;
             *) continue ;;
         esac
-        [ -x "$candidate/node" ] && [ -x "$candidate/npx" ] || continue
+        [ -x "$candidate/node" ] || continue
+        if [ "$require_npx" != 0 ]; then
+            [ -x "$candidate/npx" ] || continue
+        fi
         major="$(node_major_version "$candidate/node")" || continue
         [ "$major" -ge "$NODE_MIN_MAJOR" ] || continue
         printf '%s\n' "$candidate"

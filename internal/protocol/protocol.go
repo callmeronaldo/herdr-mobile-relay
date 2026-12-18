@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	Version                       = 3
-	EncryptedWebSocketSubprotocol = "herdr-e2ee-v2"
-	HybridTransportCapability     = "herdr-hybrid-v2"
-	PrimaryServerSessionID        = "primary"
+	Version                             = 3
+	EncryptedWebSocketSubprotocol       = "herdr-e2ee-v2"
+	EncryptedWebSocketBinarySubprotocol = "herdr-e2ee-v2-binary"
+	HybridTransportCapability           = "herdr-hybrid-v2"
+	PrimaryServerSessionID              = "primary"
 )
 
 type TargetRef struct {
@@ -88,25 +89,28 @@ func mutateAction(coordinated, audited bool) ActionMetadata {
 }
 
 var actionCatalog = map[string]ActionMetadata{
-	"acknowledge_pane":           mutateAction(true, false),
-	"agent_clear":                mutateAction(true, true),
-	"agent_rename":               mutateAction(true, true),
-	"agent_start":                mutateAction(true, true),
-	"agent_stop":                 mutateAction(true, true),
-	"answer_question":            mutateAction(true, true),
-	"cancel_speech":              readAction(),
-	"check_update":               readAction(),
-	"clarify_question":           mutateAction(true, true),
-	"clear_activities":           mutateAction(false, false),
-	"copy_agent_response":        mutateAction(false, false),
-	"deploy_app_update":          mutateAction(false, false),
-	"create_device_invitation":   mutateAction(false, true),
-	"device_list":                readAction(),
-	"get_pi_integration":         readAction(),
-	"set_pi_integration":         mutateAction(false, true),
-	"get_activity":               readAction(),
-	"get_conversation_history":   readAction(),
-	"get_conversation_updates":   readAction(),
+	"acknowledge_pane":         mutateAction(true, false),
+	"agent_clear":              mutateAction(true, true),
+	"agent_rename":             mutateAction(true, true),
+	"agent_start":              mutateAction(true, true),
+	"agent_stop":               mutateAction(true, true),
+	"answer_question":          mutateAction(true, true),
+	"cancel_speech":            readAction(),
+	"check_update":             readAction(),
+	"clarify_question":         mutateAction(true, true),
+	"clear_activities":         mutateAction(false, false),
+	"copy_agent_response":      mutateAction(false, false),
+	"deploy_app_update":        mutateAction(false, false),
+	"create_device_invitation": mutateAction(false, true),
+	"device_list":              readAction(),
+	"get_pi_integration":       readAction(),
+	"set_pi_integration":       mutateAction(false, true),
+	"get_activity":             readAction(),
+	"get_conversation_history": readAction(),
+	"get_conversation_updates": readAction(),
+
+	"get_conversation_tool_detail": readAction(),
+
 	"unwatch_conversation":       readAction(),
 	"install_update":             {Class: ActionMutating},
 	"interrupt_turn":             mutateAction(true, true),
@@ -144,7 +148,10 @@ var actionCatalog = map[string]ActionMetadata{
 	"submit_prompt":              mutateAction(true, true),
 	"get_pi_prompt_capability":   readAction(),
 	"send_pi_prompt_unconfirmed": mutateAction(true, true),
+	"get_pi_editor":              readAction(),
+	"send_pi_editor":             mutateAction(true, true),
 	"tab_reorder":                mutateAction(true, true),
+	"terminal_create":            mutateAction(true, true),
 	"unwatch_pane":               readAction(),
 	"upload_begin":               mutateAction(false, true),
 	"upload_cancel":              mutateAction(false, true),
@@ -212,6 +219,10 @@ type Inbound struct {
 	SubscriptionID       string          `json:"subscription_id,omitempty"`
 	Observe              bool            `json:"observe,omitempty"`
 	After                uint64          `json:"after,omitempty"`
+	Stream               bool            `json:"stream,omitempty"`
+	TextDelta            bool            `json:"text_delta,omitempty"`
+	ToolSummaries        bool            `json:"tool_summaries,omitempty"`
+	DetailRef            string          `json:"detail_ref,omitempty"`
 	SourceRevision       string          `json:"source_revision,omitempty"`
 	Retry                bool            `json:"retry,omitempty"`
 	Limit                int             `json:"limit,omitempty"`
@@ -504,6 +515,8 @@ var Capabilities = []string{
 	"slash_commands",
 	"conversation_history",
 	"conversation_activity",
+	"conversation_stream",
+	"conversation_tool_details",
 	"conversation_edit_diffs",
 	"workspace_inspection",
 	"invitation_qr",

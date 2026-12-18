@@ -31,7 +31,7 @@ Object.defineProperties(window, {
     herdr_home_workspace_layout: 'mixed',
     herdr_speech_enabled: 'false',
     herdr_default_agent_view: 'conversation',
-    'herdr-conversation-view': 'activity',
+    'herdr-conversation-view': 'chat',
   }) },
   sessionStorage: { configurable: true, value: memoryStorage({ [demoEpochKey]: String(epoch) }) },
   Notification: { configurable: true, value: undefined },

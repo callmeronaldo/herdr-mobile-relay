@@ -98,7 +98,8 @@ Tested with herdr-core **0.1.18** and herdr-app **0.1.13** (also **0.1.12**).
   Qoder, agy, Grok and Kimi, with the session setup described in the guide.
 - Cursor and Hermes need a newer Herdr core/app to report status; they appear
   once Herdr recognises them.
-- Not yet: colour, creating/closing workspaces and tabs, worktrees, or phone-driven updates.
+- Opt-in [ordinary terminal sharing](docs/mobile-app.md#shared-terminals), including new native shell tabs.
+- Not yet: colour, general workspace/tab management, worktrees, or phone-driven updates.
 
 If you use the Herdr TUI, the setup menu above sets up the TUI relay, the core
 relay, or both, and each QR says which computer it adds. Without the TUI,
@@ -208,6 +209,7 @@ point the relay at that profile with `HERDR_*_CONFIG_DIRS`:
 | [docs/slash-command-discovery.md](docs/slash-command-discovery.md) | Bounded slash-command discovery and incomplete-catalog guidance |
 | [docs/updates.md](docs/updates.md) | Verified releases, phone-driven upgrades, upgrading from 0.19.1 |
 | [docs/security.md](docs/security.md) | What is encrypted, device pairing, what an intermediary sees |
+| [docs/relay-known-issues.md](docs/relay-known-issues.md) | Open issues and validation gaps from the current investigation |
 | [docs/development.md](docs/development.md) | Building, testing, and contributing |
 
 ## Security in one paragraph

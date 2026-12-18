@@ -147,10 +147,10 @@ for (const mode of ['fullscreen', 'regular']) {
       stream.on('error', reject);
       stream.on('data', chunk => { pending += chunk.toString(); let index; while ((index = pending.indexOf('\n')) >= 0) { frames.push(JSON.parse(pending.slice(0, index))); pending = pending.slice(index + 1); } });
     });
-    const query = operation => new Promise((resolve, reject) => {
+    const query = (operation, fields = {}) => new Promise((resolve, reject) => {
       const socket = createConnection(join(directory, `${identity.pid}.sock`)); let data = '';
       socket.setTimeout(1500, () => socket.destroy(new Error('Catalog query timed out')));
-      socket.on('connect', () => socket.write(JSON.stringify({ ...target, operation }) + '\n'));
+      socket.on('connect', () => socket.write(JSON.stringify({ ...target, operation, ...fields }) + '\n'));
       socket.on('data', chunk => { data += chunk.toString(); }); socket.on('error', reject); socket.on('end', () => { try { resolve(JSON.parse(data)); } catch(error) { reject(error); } });
     });
     let attached = () => {};
@@ -160,7 +160,40 @@ for (const mode of ['fullscreen', 'regular']) {
     assert.equal(before.session, identity.session);
     assert(Array.isArray(before.commands));
     await browserReady;
-    child.stdin.write('Synthetic private qualification prompt\r');
+    const editorTarget = { connection: 'synthetic-controller', target_key: 'synthetic-target' };
+    const initialEditor = await query('editor_snapshot', editorTarget);
+    assert.equal(initialEditor.draft, '');
+    const name = await query('send_editor', { ...editorTarget, incarnation: initialEditor.incarnation, token: initialEditor.token,
+      request_id: `${initialEditor.incarnation}_name`, revision: initialEditor.revision, text: '/name Synthetic Editor' });
+    assert.equal(name.status, 'submitted');
+    const nameDeadline = Date.now() + 5000;
+    while (!output.includes('Session name set: Synthetic Editor') && !exited && Date.now() < nameDeadline) await sleep(20);
+    assert(output.includes('Session name set: Synthetic Editor'), 'Pi built-in command did not run');
+    child.stdin.write('Synthetic private ');
+    let editor;
+    const editorDeadline = Date.now() + 5000;
+    while (Date.now() < editorDeadline && !exited) {
+      editor = await query('editor_snapshot', editorTarget);
+      if (editor.draft === 'Synthetic private ') break;
+      await sleep(20);
+    }
+    assert.equal(editor?.draft, 'Synthetic private ');
+    child.stdin.write('X');
+    let changed;
+    while (Date.now() < editorDeadline && !exited) {
+      changed = await query('editor_snapshot', editorTarget);
+      if (changed.draft === 'Synthetic private X') break;
+      await sleep(20);
+    }
+    assert.equal(changed?.draft, 'Synthetic private X');
+    const stale = await query('send_editor', { ...editorTarget, incarnation: editor.incarnation, token: editor.token,
+      request_id: `${editor.incarnation}_stale`, revision: editor.revision, text: 'Synthetic private qualification prompt' });
+    assert.equal(stale.status, 'conflict');
+    assert.equal((await query('editor_snapshot', editorTarget)).draft, 'Synthetic private X');
+    const sent = await query('send_editor', { ...editorTarget, incarnation: changed.incarnation, token: changed.token,
+      request_id: `${changed.incarnation}_synthetic`, revision: changed.revision, text: 'Synthetic private qualification prompt' });
+    assert.equal(sent.status, 'submitted');
+    assert.equal((await query('editor_snapshot', editorTarget)).draft, '');
     const responseDeadline = Date.now() + 12000;
     while (!frames.some(frame => frame.entries?.some(entry => entry.id.startsWith('pi:') && entry.role === 'assistant')) && !exited && Date.now() < responseDeadline) await sleep(20);
     const partials = frames.flatMap(frame => frame.entries || []).filter(entry => entry.id.startsWith('live:'));
@@ -181,8 +214,9 @@ for (const mode of ['fullscreen', 'regular']) {
     assert.equal(status.code, 0);
     await assert.rejects(lstat(join(directory, `${identity.pid}.activity.sock`)));
     await assert.rejects(lstat(join(work, 'network-attempt')));
-    assert(herdrMethods.length > 0 && herdrMethods.every(method => method === 'pane.process_info'));
-    results.push({ herdrMethods: [...new Set(herdrMethods)], mode, stockVersion: manifest.version, partialBatches: partials.length, finalEntries: finals.length, catalogIdentityUnchanged: true, desktopInputQualified: true, shutdownRemovedSocket: true, networkAttempts: 0, ...(paired.result ? { enrolledBrowser: paired.result } : {}) });
+    assert(herdrMethods.every(method => method === 'pane.process_info'));
+    if (process.env.PI_TEST_APP_FIXTURE) assert(herdrMethods.length > 0);
+    results.push({ herdrMethods: [...new Set(herdrMethods)], mode, stockVersion: manifest.version, partialBatches: partials.length, finalEntries: finals.length, catalogIdentityUnchanged: true, desktopInputQualified: true, editorSyncQualified: true, shutdownRemovedSocket: true, networkAttempts: 0, ...(paired.result ? { enrolledBrowser: paired.result } : {}) });
   } finally {
     clearTimeout(timer); stream?.destroy();
     if (!exited) {

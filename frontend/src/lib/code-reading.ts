@@ -1,4 +1,4 @@
-export type CodeLanguage = 'js' | 'ts' | 'go' | 'py' | 'json' | 'sh';
+export type CodeLanguage = 'js' | 'ts' | 'go' | 'py' | 'json' | 'sh' | 'cpp';
 export type CodeTokenKind = 'keyword' | 'string' | 'number' | 'comment';
 export interface CodeToken { text: string; kind?: CodeTokenKind }
 export type ScanCode = (text: string, language: CodeLanguage) => CodeToken[];
@@ -26,11 +26,12 @@ export function loadCodeColours(node: HTMLElement | undefined, loadSyntax: LoadS
 
 const fences = new Map<string, CodeLanguage>([
   ['js', 'js'], ['javascript', 'js'], ['ts', 'ts'], ['typescript', 'ts'],
-  ['go', 'go'], ['py', 'py'], ['python', 'py'], ['json', 'json'], ['sh', 'sh'], ['bash', 'sh'],
+  ['go', 'go'], ['c', 'cpp'], ['cpp', 'cpp'], ['c++', 'cpp'], ['py', 'py'], ['python', 'py'], ['json', 'json'], ['sh', 'sh'], ['bash', 'sh'],
 ]);
 
 const extensions = new Map<string, CodeLanguage>([
   ['js', 'js'], ['mjs', 'js'], ['cjs', 'js'], ['ts', 'ts'], ['go', 'go'],
+  ['c', 'cpp'], ['h', 'cpp'], ['cpp', 'cpp'], ['cc', 'cpp'], ['cxx', 'cpp'], ['hpp', 'cpp'], ['hh', 'cpp'], ['hxx', 'cpp'],
   ['py', 'py'], ['json', 'json'], ['sh', 'sh'], ['bash', 'sh'],
 ]);
 

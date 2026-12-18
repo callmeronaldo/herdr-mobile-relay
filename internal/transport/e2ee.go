@@ -22,13 +22,14 @@ import (
 )
 
 const (
-	e2eeSubprotocol             = relayprotocol.EncryptedWebSocketSubprotocol
-	e2eeVersion                 = 2
-	e2eeHandshakeTimeout        = 10 * time.Second
-	e2eeNonceBytes              = 32
-	e2eePublicKeyBytes          = 65
-	e2eeSecretBytes             = 32
-	maxE2EESequence      uint64 = 1<<53 - 1
+	e2eeSubprotocol              = relayprotocol.EncryptedWebSocketSubprotocol
+	e2eeBinarySubprotocol        = relayprotocol.EncryptedWebSocketBinarySubprotocol
+	e2eeVersion                  = 2
+	e2eeHandshakeTimeout         = 10 * time.Second
+	e2eeNonceBytes               = 32
+	e2eePublicKeyBytes           = 65
+	e2eeSecretBytes              = 32
+	maxE2EESequence       uint64 = 1<<53 - 1
 
 	e2eeClientDirection = "c2s"
 	e2eeServerDirection = "s2c"
@@ -68,6 +69,10 @@ func (c FrameCodec) encodeFrame(sequence uint64, ciphertext []byte) ([]byte, err
 		Sequence:   sequence,
 		Ciphertext: base64.RawURLEncoding.EncodeToString(ciphertext),
 	})
+}
+
+func isBinaryE2EEFrame(frame []byte) bool {
+	return len(frame) >= binaryFrameHeaderSize && frame[0] == binaryFrameVersion && frame[1] == binaryFrameKindData
 }
 
 func (c FrameCodec) decodeFrame(rawFrame []byte) (uint64, []byte, error) {
@@ -169,6 +174,7 @@ type e2eeServerHello struct {
 type e2eeClientFinish struct {
 	Type    string `json:"type"`
 	Version int    `json:"version"`
+	Gzip    bool   `json:"gzip,omitempty"`
 }
 
 type e2eeServerFinish struct {
@@ -193,6 +199,7 @@ type e2eeSession struct {
 	send             cipher.AEAD
 	receive          cipher.AEAD
 	codec            FrameCodec
+	gzip             bool
 	sendDirection    string
 	receiveDirection string
 	sendSequence     uint64
@@ -342,6 +349,10 @@ func performServerE2EEHandshake(parent context.Context, conn FrameConn, resolver
 	if err := conn.WriteFrame(ctx, encryptedFinish); err != nil {
 		return nil, AuthenticatedIdentity{}, fmt.Errorf("write server finish: %w", err)
 	}
+	var clientFinish e2eeClientFinish
+	// The finish was already authenticated and validated above.
+	_ = json.Unmarshal(plaintextFinish, &clientFinish)
+	session.gzip = clientFinish.Gzip
 	return session, authResult.Identity, nil
 }
 

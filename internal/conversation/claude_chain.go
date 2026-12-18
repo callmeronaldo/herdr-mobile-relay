@@ -49,12 +49,11 @@ type claudeSegment struct {
 	Location     Location
 	CapturedEnd  int64
 	FileRevision string
-	// SourceModTime detects equal-length in-place rewrites without changing the
-	// normal snapshot revision semantics, which intentionally allow appends.
+	// SourceModTime can detect equal-length rewrites without changing snapshot
+	// revision semantics, which intentionally allow appends.
 	SourceModTime int64
-	// SourceChangeToken detects same-size rewrites even when a caller restores
-	// the modification time. It is derived from the filesystem change time when
-	// available and is never exposed on the wire.
+	// SourceChangeToken can detect rewrites when modification time is restored.
+	// It is derived from change time when available and never exposed on the wire.
 	SourceChangeToken string
 	// FileIdentity catches aliases which have different safe paths but refer to
 	// the same inode. It is private descriptor data and never crosses the wire.

@@ -10,7 +10,7 @@ import { loadPromptDraft } from '$lib/prompt-drafts';
 import { promptDispatchRestriction } from '$lib/terminal-input';
 import type { Agent, CommandResult, QuestionInteraction } from '$lib/types';
 
-const agent: Agent = { relay_id: 'conversation-controls', relay_label: 'Synthetic', raw_pane_id: 'pane', pane_id: 'conversation-controls::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' exact session/界 ', agent: 'pi', project: 'Synthetic', status: 'idle' };
+const agent: Agent = { relay_id: 'conversation-controls', relay_label: 'Synthetic', raw_pane_id: 'pane', pane_id: 'conversation-controls::pane', server_session_id: 'primary', terminal_id: 'terminal', generation: 1, agent_session_id: ' exact session/界 ', agent: 'claude', project: 'Synthetic', status: 'idle' };
 const connection = { status: 'connected', capabilities: ['manual_terminal_input', 'secret_input'], inventory: { state: 'ready', stale: false } };
 const receipt = { type: 'command_result', request_id: 'controls', ok: true, phase: 'completed' } as CommandResult;
 const frame = (current = agent, noEcho: boolean | undefined = false) => ({ paneId: current.pane_id, target: targetRefForAgent(current), inputTarget: targetRefForAgent(current), content: 'RAW TERMINAL PREVIEW\n> ', format: 'plain' as const, receivedAt: performance.now(), readStartedAt: performance.now(), noEcho });
@@ -34,7 +34,8 @@ beforeEach(() => {
   agent.generation! += 1;
   securityState.set({ locked: false } as never);
   relayStore.connections.set(new Map([[agent.relay_id, connection]] as never));
-  for (const method of ['readPane', 'watchPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  for (const method of ['readPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  vi.spyOn(relayStore, 'watchPane').mockReturnValue(false);
   vi.spyOn(relayStore, 'getConversationHistory').mockResolvedValue({ available: true, entries: [], hasMore: false, total: 0, reason: '' });
   vi.spyOn(relayStore, 'sendToAgent').mockResolvedValue(receipt);
   vi.spyOn(relayStore, 'answerQuestion').mockResolvedValue(receipt);
@@ -74,11 +75,13 @@ it('keeps genuine assistant and tool code blocks, not raw terminal output', asyn
   const view = conversation();
   await view.rerender({ frame: frame() });
   expect(await screen.findByText('const answer = 42;')).toBeVisible();
-  expect(document.querySelector('.conversation-tools details')).toBeNull();
+  await waitFor(() => expect(view.component.getTools().mode).toBe('chat'));
+  expect(document.querySelector('.chat-tool-group')?.hasAttribute('open')).toBe(false);
+  expect(screen.queryByText(/export const kept = true;/)).not.toBeInTheDocument();
   view.component.setMode('activity');
   await waitFor(() => expect(view.component.getTools().mode).toBe('activity'));
-  document.querySelector('.conversation-tools details')!.setAttribute('open', '');
-  expect(screen.getByText(/export const kept = true;/)).toBeVisible();
+  await fireEvent.click(document.querySelector<HTMLElement>('.conversation-tools details summary')!);
+  expect(await screen.findByText(/export const kept = true;/)).toBeVisible();
   uncluttered();
 });
 

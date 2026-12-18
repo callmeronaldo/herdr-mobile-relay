@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/0cv/herdr-mobile-relay/internal/agentkind"
 	"github.com/0cv/herdr-mobile-relay/internal/coordinator"
 	"github.com/0cv/herdr-mobile-relay/internal/fsutil"
 	"github.com/0cv/herdr-mobile-relay/internal/herdr"
@@ -67,7 +68,7 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 	if auditedWrite {
 		s.recordWriteAudit(client, inbound, nil)
 	}
-	if !coordinated {
+	if !coordinated && !(action == "get_conversation_updates" && inbound.Stream) {
 		admitted()
 	}
 
@@ -89,6 +90,9 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 	case "get_pi_prompt_capability", "send_pi_prompt_unconfirmed":
 		result := s.handlePiPrompt(commandCtx, client, inbound, admitted)
 		s.sendResult(client, inbound, auditedWrite, result)
+	case "get_pi_editor", "send_pi_editor":
+		result := s.handlePiEditor(commandCtx, client, inbound, admitted)
+		s.sendResult(client, inbound, auditedWrite, result)
 	case "check_update", "install_update", "deploy_app_update":
 		s.handleUpdate(ctx, client, inbound)
 	case "lease_pane_size", "release_pane_size":
@@ -105,6 +109,8 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 		s.handleConversationHistory(client, inbound)
 	case "get_conversation_updates":
 		s.handleConversationUpdates(client, inbound)
+	case "get_conversation_tool_detail":
+		s.handleConversationToolDetail(client, inbound)
 	case "unwatch_conversation":
 		reply := s.reply(client, inbound.RequestID, action, inbound.PaneID)
 		if inbound.SubscriptionID == "" {
@@ -137,7 +143,7 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 		s.handleUploadFinish(client, inbound)
 	case "upload_cancel":
 		s.handleUploadCancel(client, inbound)
-	case "workspace_create", "workspace_rename", "workspace_reorder", "workspace_close",
+	case "terminal_create", "workspace_create", "workspace_rename", "workspace_reorder", "workspace_close",
 		"worktree_list", "worktree_create", "worktree_open", "worktree_remove":
 		s.handleTopology(commandCtx, client, inbound, action, auditedWrite, admitted)
 	case "list_directories":
@@ -244,6 +250,10 @@ func (s *Server) handleQRCode(client *transport.ClientConn, inbound protocol.Inb
 }
 
 func (s *Server) handleDispatched(commandCtx context.Context, client *transport.ClientConn, received protocol.Inbound, action string, coordinated bool, auditedWrite bool, admitted func()) {
+	if agent, ok := s.state.Agent(received.PaneID); action == "submit_prompt" && ok && agentkind.Of(agent.Agent) == agentkind.Pi {
+		s.sendResult(client, received, auditedWrite, &coordinator.CommandResult{RequestID: received.RequestID, Action: action, PaneID: received.PaneID, Phase: "not_started", Error: "Update the phone app and use the synced Pi editor"})
+		return
+	}
 	inbound, err := s.expandPromptAttachmentReferences(action, received)
 	if err != nil {
 		result := &coordinator.CommandResult{

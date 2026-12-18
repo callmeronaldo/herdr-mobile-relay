@@ -12,6 +12,7 @@ interface PromptDraftRecord {
   identity: string;
   text: string;
   updatedAt: number;
+  editorRevision?: string;
 }
 
 /**
@@ -20,21 +21,20 @@ interface PromptDraftRecord {
  * keeps them alive across the remount a pane switch performs. Bounded like the
  * persisted set; lost on reload, which the composer warning states.
  */
-const memoryDrafts = new Map<string, { text: string; updatedAt: number; saved: boolean }>();
+const memoryDrafts = new Map<string, { text: string; updatedAt: number; saved: boolean; editorRevision?: string }>();
 
-function readMemoryDraft(identity: string, now: number): string {
+function readMemoryDraft(identity: string, now: number) {
   const draft = memoryDrafts.get(identity);
-  if (!draft) return '';
-  if (now - draft.updatedAt > DRAFT_MAX_AGE_MS) {
+  if (draft && now - draft.updatedAt > DRAFT_MAX_AGE_MS) {
     memoryDrafts.delete(identity);
-    return '';
+    return undefined;
   }
-  return draft.text;
+  return draft;
 }
 
-function writeMemoryDraft(identity: string, text: string, updatedAt: number): void {
+function writeMemoryDraft(identity: string, text: string, updatedAt: number, editorRevision?: string): void {
   memoryDrafts.delete(identity);
-  memoryDrafts.set(identity, { text, updatedAt, saved: false });
+  memoryDrafts.set(identity, { text, updatedAt, saved: false, editorRevision });
   while (memoryDrafts.size > DRAFT_MAX_ENTRIES) {
     const oldest = memoryDrafts.keys().next();
     if (oldest.done) return;
@@ -91,15 +91,16 @@ function parseDraft(raw: string | null): PromptDraftRecord | null {
       || typeof parsed.updatedAt !== 'number'
       || !Number.isFinite(parsed.updatedAt)
       || parsed.updatedAt <= 0) return null;
+    if (typeof parsed.editorRevision !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.editorRevision)) delete parsed.editorRevision;
     return parsed as PromptDraftRecord;
   } catch {
     return null;
   }
 }
 
-export function loadPromptDraft(agent: Agent, now = Date.now()): string {
+export function loadPromptDraftState(agent: Agent, now = Date.now()): { text: string; editorRevision?: string } | null {
   const identity = promptDraftIdentity(agent);
-  if (!identity) return '';
+  if (!identity) return null;
   const key = promptDraftKey(identity);
   const live = readMemoryDraft(identity, now);
   if (live) return live;
@@ -107,22 +108,28 @@ export function loadPromptDraft(agent: Agent, now = Date.now()): string {
     const draft = parseDraft(localStorage.getItem(key));
     if (!draft || draft.identity !== identity || now - draft.updatedAt > DRAFT_MAX_AGE_MS) {
       localStorage.removeItem(key);
-      return '';
+      return null;
     }
-    return draft.text;
+    return draft;
   } catch {
-    return '';
+    return null;
   }
 }
 
-export function savePromptDraft(agent: Agent, text: string, now = Date.now()): PromptDraftSaveResult {
+export function loadPromptDraft(agent: Agent, now = Date.now()): string {
+  return loadPromptDraftState(agent, now)?.text || '';
+}
+
+export function savePromptDraft(agent: Agent, text: string, now = Date.now(), options: { editorRevision?: string; keepEmpty?: boolean } = {}): PromptDraftSaveResult {
   const identity = promptDraftIdentity(agent);
   if (!identity) return 'unavailable';
   const key = promptDraftKey(identity);
-  if (text) writeMemoryDraft(identity, text, now);
+  const editorRevision = options.editorRevision && /^[a-f0-9]{64}$/.test(options.editorRevision) ? options.editorRevision : undefined;
+  const keep = Boolean(text) || options.keepEmpty;
+  if (keep) writeMemoryDraft(identity, text, now, editorRevision);
   else memoryDrafts.delete(identity);
   try {
-    if (!text) {
+    if (!keep) {
       localStorage.removeItem(key);
       return 'cleared';
     }
@@ -132,7 +139,7 @@ export function savePromptDraft(agent: Agent, text: string, now = Date.now()): P
       localStorage.removeItem(key);
       return 'too-large';
     }
-    const draft: PromptDraftRecord = { version: DRAFT_VERSION, identity, text, updatedAt: now };
+    const draft: PromptDraftRecord = { version: DRAFT_VERSION, identity, text, updatedAt: now, ...(editorRevision && { editorRevision }) };
     localStorage.setItem(key, JSON.stringify(draft));
     prunePromptDrafts(now);
     memoryDrafts.get(identity)!.saved = true;
@@ -151,6 +158,10 @@ export function clearPromptDraft(agent: Agent): void {
   } catch {
     // Storage can be unavailable in browser private modes; the live composer still clears normally.
   }
+}
+
+export function clearPromptDraftIfUnchanged(agent: Agent, text: string): void {
+  if (loadPromptDraft(agent) === text) clearPromptDraft(agent);
 }
 
 export function prunePromptDrafts(now = Date.now()): void {

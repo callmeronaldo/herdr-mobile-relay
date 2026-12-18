@@ -7,6 +7,7 @@ const keywords: Record<CodeLanguage, Set<string>> = {
   go: new Set('break case chan const continue default defer else fallthrough false for func go goto if import interface map nil package range return select struct switch true type var'.split(' ')),
   py: new Set('and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield'.split(' ')),
   json: new Set(['true', 'false', 'null']),
+  cpp: new Set('alignas alignof auto bool break case catch char class const constexpr continue decltype default delete do double else enum explicit extern false float for friend if inline int long namespace new noexcept nullptr operator private protected public return short signed sizeof static static_assert struct switch template this throw true try typedef typename union unsigned using virtual void volatile while'.split(' ')),
   sh: new Set('case do done elif else esac export fi for function if in local readonly return select set then time until while'.split(' ')),
 };
 
@@ -22,7 +23,7 @@ function quotedEnd(line: string, start: number, delimiter: string, raw: boolean)
 }
 
 function scanLine(line: string, language: CodeLanguage, tokens: CodeToken[]): void {
-  const slashComments = language === 'js' || language === 'ts' || language === 'go';
+  const slashComments = language === 'js' || language === 'ts' || language === 'go' || language === 'cpp';
   const bash = language === 'sh';
   let shellWordStart = true;
   let plain = 0;
@@ -42,7 +43,7 @@ function scanLine(line: string, language: CodeLanguage, tokens: CodeToken[]): vo
       if (end < 0) break;
       cursor = end + 2;
       kind = 'comment';
-    } else if (first === '"' || (first === "'" && language !== 'json') || (first === '`' && slashComments)) {
+    } else if (first === '"' || (first === "'" && language !== 'json') || (first === '`' && slashComments && language !== 'cpp')) {
       const delimiter = language === 'py' && line.startsWith(first.repeat(3), start) ? first.repeat(3) : first;
       const raw = (language === 'go' && first === '`') || (bash && first === "'");
       const end = quotedEnd(line, start, delimiter, raw);

@@ -193,7 +193,10 @@ Partial trailing records wait for a newline and report incompleteness.
 
 Replay requires the entire main journal: at most 16 MiB, 100,000 parsed candidates,
 1 MiB per record, JSON depth 32, 128 branches/open steps/pending tools and 128 tools
-per entry. Discovery admits at most 2,048 directory entries and 4 MiB of metadata
+per entry. Each 250 ms active-feed check reads the journal and up to 64 KiB of
+its first-record anchor; each cached-page read checks the journal again. This
+adds up to about 64.25 MiB/s of local reads per active feed at the journal limit,
+before page requests, even when the file is unchanged. Discovery admits at most 2,048 directory entries and 4 MiB of metadata
 per lookup (256 KiB per metadata/index file). Histories exceeding these bounds
 are unavailable rather than returning an unverifiable tail. Recent root-level
 `state.json` is required; older `session-meta`-only layouts are not qualified.
@@ -349,14 +352,15 @@ stock-runtime synthetic public-SDK fixture with private environment paths and a
 network guard. It is not an owner-account, interactive-TUI or physical-phone
 qualification. `tests/pi-live-tui.mjs` additionally exercises the stock CLI in
 private Bun PTYs in regular and fullscreen modes, with a synthetic provider,
-explicit extensions, private profiles and network guards. With
+explicit extensions, private profiles and network guards. It also reads an editor
+draft, rejects a stale revision and submits the selected text through the editor. With
 `PI_TEST_APP_FIXTURE` pointing to a privately compiled `internal/app` test binary,
 it additionally enrolls a private Chromium phone-sized context through the
 actual encrypted transport and history/update handlers. That fixture supplies
 synthetic inventory/process-info responses, uses actual Pi socket peers, and
-rejects phone-originated agent mutations. A private PTY keyboard prompt verifies
-that desktop input still reaches stock Pi while the browser is observing, and
-that the persisted user prompt arrives before assistant completion. Run only
+rejects phone-originated agent mutations. A private PTY draft and bridge
+submission verify the Pi input and its persisted prompt while the browser is
+observing, before assistant completion. Run only
 from a clean environment with private paths
 and existing local dependencies; it is opt-in, not part of default checks.
 Keep failed-run evidence and the exact tested source identity;

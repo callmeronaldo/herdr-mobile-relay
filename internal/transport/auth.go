@@ -18,7 +18,7 @@ func webSocketUpgradeAllowed(cfg *config.Config, r *http.Request) bool {
 		return false
 	}
 	for _, requested := range strings.Split(r.Header.Get("Sec-WebSocket-Protocol"), ",") {
-		if strings.TrimSpace(requested) == e2eeSubprotocol {
+		if strings.TrimSpace(requested) == e2eeSubprotocol || strings.TrimSpace(requested) == e2eeBinarySubprotocol {
 			return true
 		}
 	}

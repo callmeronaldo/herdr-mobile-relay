@@ -235,6 +235,18 @@ func TestSynthesizeRoutesEachLanguageToItsVoice(t *testing.T) {
 	}
 }
 
+func TestSynthesizeLegacyESpeakMandarin(t *testing.T) {
+	binDir := t.TempDir()
+	hermeticEnv(t, binDir)
+	fakeEngine(t, binDir, "espeak", "-w", fakeWAV(22050, 500, 0))
+	if _, err := Synthesize(context.Background(), "你好", "zh"); err != nil {
+		t.Fatal(err)
+	}
+	if args := engineArgs(t, binDir, "espeak"); !strings.Contains(args, "-v zh") {
+		t.Fatalf("espeak args = %q, want the legacy Mandarin voice", args)
+	}
+}
+
 func TestParseSayVoicesSelectsKnownVoices(t *testing.T) {
 	voices := parseSayVoices(strings.Join([]string{
 		"Alva                   sv_SE    # Hej, jag heter Alva.",

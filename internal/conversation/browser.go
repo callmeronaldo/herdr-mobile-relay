@@ -132,6 +132,7 @@ type BrowsePage struct {
 const (
 	browseResponseBytes      = 2 * 1024 * 1024
 	browseQueuedPreparations = 4
+	defaultRecentBytes       = 256 * 1024
 )
 
 type BrowserOptions struct {
@@ -154,7 +155,7 @@ type BrowserOptions struct {
 
 func DefaultBrowserOptions() BrowserOptions {
 	return BrowserOptions{
-		RecentBytes:          256 * 1024,
+		RecentBytes:          defaultRecentBytes,
 		MaxRecordBytes:       16 * 1024 * 1024,
 		DefaultPageSize:      defaultPageSize,
 		MaxPageSize:          maxPageSize,
@@ -242,9 +243,10 @@ type Browser struct {
 	validationWG sync.WaitGroup
 	closeOnce    sync.Once
 
-	observer       atomic.Pointer[func(browserObservation)]
-	recentCache    *recentProjectionCache
-	kimiProjection *kimiProjectionSnapshot
+	observer         atomic.Pointer[func(browserObservation)]
+	recentCache      *recentProjectionCache
+	kimiProjection   *kimiProjectionSnapshot
+	singleFileChecks chan struct{}
 }
 
 func NewBrowser(reader *Reader, cacheRoot string, options BrowserOptions) (*Browser, error) {
@@ -265,8 +267,8 @@ func NewBrowser(reader *Reader, cacheRoot string, options BrowserOptions) (*Brow
 		reader: reader, cacheRoot: cacheRoot, options: options, key: key, cacheErr: cacheErr,
 		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan *browseJob, options.ActiveWorkers+1),
 		closed: make(chan struct{}), jobs: make(map[string]*browseJob), dedup: make(map[string]string),
-		recentCache: newRecentProjectionCache(options),
-		chains:      make(map[string]*claudeChainContext), chainByKey: make(map[string]string),
+		recentCache: newRecentProjectionCache(options), singleFileChecks: make(chan struct{}, maxSingleFileChecks),
+		chains: make(map[string]*claudeChainContext), chainByKey: make(map[string]string),
 		chainLineage: make(map[string]claudeChainLineage), chainLineageIdentity: make(map[string]claudeChainLineageIdentity),
 		chainValidations: make(map[string]*claudeChainValidation), chainCompactions: make(map[string]*claudeChainEvidenceCompaction),
 	}
@@ -844,11 +846,8 @@ func fileIdentity(info os.FileInfo) string {
 	return strings.Join(parts, ",")
 }
 
-// fileChangeToken is a mutation token in addition to ModTime. On Unix the
-// change time changes for an in-place rewrite even when a caller restores the
-// modification time; unlike atime, it is not updated by a normal read. The
-// fallback keeps the check useful on platforms whose FileInfo does not expose
-// a change-time field.
+// fileChangeToken adds change time to ModTime when the platform exposes it.
+// Equal timestamps do not prove that the file content is unchanged.
 func fileChangeToken(info os.FileInfo) string {
 	if info == nil {
 		return ""
@@ -892,8 +891,8 @@ func stampOfInfo(info os.FileInfo) sourceStamp {
 	}
 }
 
-// compare reports whether info is still the captured file. Growth past the
-// captured size is allowed, so metadata is only compared at the captured size.
+// compare reports changes visible in metadata. Growth past the captured size
+// is allowed; equal metadata does not prove that the content is unchanged.
 func (stamp sourceStamp) compare(info os.FileInfo) sourceChange {
 	switch {
 	case stamp.identity != "" && fileIdentity(info) != stamp.identity:
@@ -921,7 +920,7 @@ func writeFileRangeObserved(ctx context.Context, file *os.File, start, end int64
 		return errors.New("invalid file range")
 	}
 	section := io.NewSectionReader(file, start, end-start)
-	buffer := make([]byte, 256*1024)
+	buffer := make([]byte, min(256*1024, end-start))
 	for remaining := end - start; remaining > 0; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -1203,8 +1202,14 @@ func (b *Browser) readSnapshotPageAt(ctx context.Context, request BrowseRequest,
 		return failPage("index_failed", "The prepared conversation history is no longer available.", true), nil
 	}
 	if err := b.validateSnapshotJob(ctx, job, source, nil); err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			return browseRequestCancelled(), nil
+		}
+		if errors.Is(err, errSnapshotValidationBusy) {
+			return failPage("index_busy", "History validation is busy. Try again shortly.", true), nil
+		}
+		if errors.Is(err, errSnapshotValidationTimeout) {
+			return failPage("validation_timeout", "History validation took too long. Try again.", true), nil
 		}
 		return browseSourceChanged(), nil
 	}

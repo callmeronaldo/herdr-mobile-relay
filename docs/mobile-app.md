@@ -267,8 +267,8 @@ the home screen.
 
 The workspace cards come from Herdr's complete workspace inventory rather than
 being inferred from active agents. A workspace therefore remains visible when
-it contains only a shell or no running agent; the phone does not expose that
-shell as a generic terminal.
+it contains only a shell or no running agent. Ordinary terminal sharing is off
+by default; see [Shared terminals](#shared-terminals).
 
 Open **More → Manage workspaces** to:
 
@@ -372,6 +372,39 @@ on the relay's first confirmed update; older phones can show the choices but
 keep their usual dismissal delay. Updating only the phone does not enable the
 probe on an older relay. To disable it, set `HERDR_RELAY_IDLE_QUESTION_PROBE=0`
 in the relay's environment and restart it.
+
+## Shared terminals
+
+The Herdr TUI and herdr-core relays can share ordinary terminals without
+launching an agent. On the computer, add `HERDR_RELAY_TERMINALS=1` to the
+relay's environment file (`relay/.env` in a checkout, or the installed
+service's `relay.env`) and restart that relay. Rex is not supported.
+
+- To share an existing tab, give it a label beginning with `[mobile] `, for
+  example `[mobile] shell`. All non-agent panes in a shared tab are visible to
+  paired devices. Do not share tabs containing private output, setup links,
+  or other secrets. Core also supports a per-terminal label, including when
+  herdr-app is not running: `hc label <terminal-id> 'herdr.mobile-relay=[mobile] shell'`.
+- On the phone, open the **＋** launch form, choose **New Terminal**, and select
+  the working directory and name. From **Manage workspaces → Start Agent** the
+  same form creates a terminal tab in that workspace instead. Without a selected
+  workspace, a new workspace is created. The computer keeps its current focus.
+  Core creates its configured native shell and labels that terminal for sharing,
+  without relying on desktop adoption of the new tab.
+- Open a **Terminal:** session from the session list. Use **Keyboard** to send
+  literal text and press Enter separately. Close the keyboard to access special
+  keys; **More → Manage terminal → Close Terminal** closes the native pane.
+  Closing the phone view leaves the pane running.
+
+Paired controllers can operate these terminals; paired readers can only observe
+output. Shell access carries the permissions of the host user and is not
+sandboxed to the selected working directory. Only enable this on computers and
+for paired devices you trust. To stop sharing an existing tab, remove its
+`[mobile] ` prefix; for a Core terminal with a per-terminal sharing label,
+remove it using `hc label <terminal-id> herdr.mobile-relay=`. Both sharing
+markers must be absent if both were set. The terminal disappears from the
+phone on the next inventory refresh. To disable the feature completely, remove the environment setting or
+set it to `0` and restart the relay. The desktop terminals remain open.
 
 ## Mobile terminal
 
@@ -528,6 +561,21 @@ slash commands such as `/new`, which keep the usual **Prompt sent.** confirmatio
 Other agents decide how to handle prompts sent while they work; the relay does
 not queue them.
 
+For a ready or working Pi, the composer reads the computer's current editor
+through Pi Integration. Desktop changes refresh the phone while its draft is
+unchanged. A mirrored desktop draft is read again when reopening; phone edits
+are saved locally with their computer baseline. Phone edits stay on the phone
+until Send, which submits the displayed text through Pi's editor and clears it
+there. If both drafts changed, choose the computer or phone text before sending;
+no text is merged automatically. A
+change at the computer during dispatch is refused. The Pi editor must still have
+focus and Pi Integration must be enabled and reloaded; there is no terminal-paste
+fallback. If delivery cannot be confirmed, the phone keeps the draft and fences
+another send until you check Pi. If the editor changes the supplied text, such
+as normalizing tabs, the bridge does not submit it and asks you to inspect Pi.
+An older phone app must load this update before sending to Pi through an updated
+relay.
+
 Visible Pi extension notices appear in both modes, including recent, older and
 live history. Only text from explicit `display:true` custom messages is shown;
 hidden messages and private details are excluded. For a blocked Pi pane with
@@ -549,7 +597,7 @@ with an error.
 Clearing browser data or using another browser loses these local markers. Other
 Terminal delivery fences remain page-memory-only. The updated bridge must be
 loaded by the relevant Pi session before this path is
-available. Ready/working panes and structured controls keep their normal routes.
+available. Structured controls keep their normal routes.
 
 Hidden prompts use the same masked, non-persisted field in both views and
 require the relay's `secret_input` capability. Ordinary draft persistence pauses
@@ -583,9 +631,10 @@ incomplete-history warning. Reads are confined to known session directories;
 the generic JSONL recent reader uses the newest 16 MiB of very large logs. When that bound omits older turns, they
 remain in the harness log on the computer. Preparation reports progress and
 never blocks the relay's live terminal paths. Snapshot pages remain stable while
-new turns are written, and storage, source-change, corruption, oversized-record,
-and expired-cursor states are reported without exposing transcript paths or raw
-records. Pagination uses only short-lived opaque cursors; the app never
+new turns are written. Single-file snapshot pages verify the captured prefix on
+each read; large or slow logs can take longer or return a retryable validation
+timeout. Storage, source-change, corruption, oversized-record, and expired-cursor
+states are reported without exposing transcript paths or raw records. Pagination uses only short-lived opaque cursors; the app never
 constructs a cursor from a displayed entry ID. OpenCode and Hermes retain their
 native database pagination semantics while binding cursors to the selected
 source identity. OpenCode 2.x selects a recent page with lookahead, without a
@@ -639,6 +688,12 @@ token streams.
 | Oh My OpenCode | Session JSONL checked every 250 ms; validated plan changes refresh the snapshot |
 | Grok | Recorded update log checked every 250 ms; changed logs are replayed in full |
 | Kimi Code native 1.5 / legacy-engine 1.4 | Main journal checked every 250 ms; validated undo branches reset history; recorded complete responses, not tokens |
+
+For Pi's recorded feed, each check reads up to 64 KiB from the start and
+256 KiB from the recent end of the log. A same-size rewrite outside those
+ranges can still be missed by the feed. Kimi checks the entire bounded journal
+on each active feed tick and cached-page read; this avoids reusing a projection
+when file timestamps stay the same, at the cost of more disk and CPU work.
 
 The recorded feed includes reader aliases such as `cursoragent`, `qodercli` and
 `ohmypi`, `hermesagent` and `ohmyopencode`. OpenCode keeps the reader's

@@ -5,9 +5,9 @@ import { releasePendingResources, resetPendingDeadline, registerPendingOperation
 import { dispatchFlag } from './composer';
 import { inputContextIdentity } from './input-target-state';
 import { terminalInputDelivery } from './terminal-input-delivery.svelte';
-import { piPromptTarget, piPromptDelivery, validPiPromptText, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
+import { piEditorTarget, piPromptTarget, piPromptDelivery, validPiEditorText, validPiPromptText, type PiEditorSnapshot, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
 import { clearConversationPreviews, clearConversationPreviewsForRelay } from './conversation-cache-control';
-import { normalizeConversationBatch, normalizeConversationPage } from './conversation-page';
+import { normalizeConversationBatch, normalizeConversationPage, normalizeConversationToolDetail } from './conversation-page';
 import {
   AttachmentBatchController,
   type AttachmentUploadCallbacks,
@@ -166,12 +166,15 @@ const INVENTORY_REQUIRED_COMMANDS: Record<string, true> = {
   respond: true,
   clarify_question: true,
   submit_prompt: true,
+  get_pi_editor: true,
+  send_pi_editor: true,
   send_keys: true,
   send_input: true,
   send_terminal_text: true,
   send_filter_text: true,
   send_secret: true,
   agent_start: true,
+  terminal_create: true,
   agent_rename: true,
   tab_reorder: true,
   agent_stop: true,
@@ -218,6 +221,7 @@ interface PendingOperation {
 }
 
 interface PendingRequest extends PendingOperation {
+  onStream?: (result: CommandResult) => void;
   action: string;
   actionId?: string;
   resolve: (result: CommandResult) => void;
@@ -1484,6 +1488,7 @@ class RelayStore {
     timeoutMs = payload.type === 'agent_start' ? AGENT_START_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
     allowProtocolMismatch = false,
     signal?: AbortSignal,
+    onStream?: (result: CommandResult) => void,
   ): Promise<CommandResult> {
     const connection = this.connectionsValue.get(relayId);
     if (!connection || connection.status !== 'connected') {
@@ -1501,7 +1506,7 @@ class RelayStore {
       error.code = 'request_cancelled';
       return Promise.reject(error);
     }
-    const requestId = payload.type === 'send_pi_prompt_unconfirmed'
+    const requestId = payload.type === 'send_pi_prompt_unconfirmed' || payload.type === 'send_pi_editor'
       ? `${String(payload.pi_prompt_lease?.incarnation || '')}_${commandRequestId()}`
       : commandRequestId();
     return this.sendPending<PendingRequest, CommandResult>({
@@ -1536,6 +1541,7 @@ class RelayStore {
           ...base,
           action: String(payload.action || payload.type),
           actionId: actionId || undefined,
+          onStream,
         };
       },
     });
@@ -1720,14 +1726,101 @@ class RelayStore {
   }
 
 
-  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal): Promise<CommandResult> {
+  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal, onStream?: (result: CommandResult) => void): Promise<CommandResult> {
     const identity = agentTargetPayload(agent);
     if (!identity) return Promise.reject(new CommandError('This agent no longer has an exact terminal identity'));
     return this.sendCommand(agent.relay_id, {
       ...payload,
       pane_id: agent.raw_pane_id,
       ...identity,
-    }, timeoutMs, false, signal);
+    }, timeoutMs, false, signal, onStream);
+  }
+
+  async loadPiEditor(agent: Agent): Promise<PiEditorSnapshot> {
+    const connection = this.connectionsValue.get(agent.relay_id);
+    const target = targetRefForAgent(agent);
+    const observedAt = performance.now();
+    if (!target || !piEditorTarget(agent) || connection?.status !== 'connected'
+      || !connection.capabilities.includes('pi_editor') || this.deviceCredential(agent.relay_id)?.role !== 'controller') {
+      throw new CommandError('Pi editor is unavailable');
+    }
+    const transport = connection.transport;
+    const result = await this.sendToAgent(agent, { type: 'get_pi_editor' });
+    const lease = result.data?.lease as PiPromptLease | undefined;
+    const draft = result.data?.draft;
+    const revision = result.data?.revision;
+    if (connection !== this.connectionsValue.get(agent.relay_id) || connection.status !== 'connected' || transport !== connection.transport
+      || result.data?.capability !== 'pi_editor' || !lease || lease.pane !== target.pane_id
+      || lease.session !== target.agent_session_id || !/^[a-f0-9]{64}$/.test(lease.instance) || !Number.isInteger(lease.pid) || lease.pid <= 0
+      || typeof lease.connection !== 'string' || !lease.connection || typeof lease.target_key !== 'string'
+      || typeof lease.token !== 'string' || lease.token.length !== 36 || typeof lease.incarnation !== 'string' || lease.incarnation.length !== 36
+      || typeof draft !== 'string' || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)) {
+      throw new CommandError('Pi editor target changed');
+    }
+    return { lease, target, observedAt, connection, transport, draft, revision };
+  }
+
+  piEditorReady(agent: Agent, snapshot: PiEditorSnapshot | null, frame?: TerminalFrame): boolean {
+    const connection = this.connectionsValue.get(agent.relay_id);
+    const now = performance.now();
+    const age = now - (frame?.receivedAt ?? NaN);
+    const snapshotAge = now - (snapshot?.observedAt ?? NaN);
+    return Boolean(snapshot && piEditorTarget(agent) && targetRefMatchesAgent(snapshot.target, agent)
+      && snapshotAge >= 0 && snapshotAge < 10_000 && snapshot.connection === connection
+      && connection?.status === 'connected' && snapshot.transport === connection.transport
+      && connection.capabilities.includes('pi_editor') && this.deviceCredential(agent.relay_id)?.role === 'controller'
+      && !this.hidden && document.visibilityState !== 'hidden' && frame && frame.noEcho === false
+      && frame === this.panes.currentFrame(agent.pane_id) && this.panes.observedConnection(frame) === connection
+      && frame.target && targetRefMatchesAgent(frame.target, agent) && age >= 0 && age < 3_000
+      && Number.isFinite(frame.readStartedAt) && frame.readStartedAt! > snapshot.observedAt);
+  }
+
+  waitForPiEditorFrame(agent: Agent, snapshot: PiEditorSnapshot): Promise<TerminalFrame> {
+    return new Promise((resolve, reject) => {
+      let unsubscribe = () => {};
+      let settled = false;
+      const timer = setTimeout(() => {
+        settled = true;
+        unsubscribe();
+        reject(new CommandError('Wait for a fresh Pi editor state.'));
+      }, 3_000);
+      const stop = this.terminalFrames.subscribe(frames => {
+        const frame = frames.get(agent.pane_id);
+        if (!frame || !this.piEditorReady(agent, snapshot, frame)) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(frame);
+      });
+      unsubscribe = stop;
+      if (settled) stop();
+      else this.readPane(agent, true, 30);
+    });
+  }
+
+  async sendPiEditor(agent: Agent, text: string, snapshot: PiEditorSnapshot, revision: string, frame: TerminalFrame): Promise<CommandResult> {
+    const delivery = piPromptDelivery(agent);
+    const result = await delivery.withLock(async () => {
+      if (!this.piEditorReady(agent, snapshot, frame) || !validPiEditorText(text)) {
+        throw Object.assign(new CommandError('Wait for a fresh Pi editor state.'), { data: { not_started: true } });
+      }
+      if (!delivery.begin()) return;
+      let uncertain = true;
+      let sentAt = 0;
+      try {
+        const result = await this.sendToAgent(agent, { type: 'send_pi_editor', text, expected_revision: revision, pi_prompt_lease: snapshot.lease });
+        uncertain = result.phase !== 'completed';
+        sentAt = result.phase === 'unconfirmed' && Number.isFinite(result.data?.sent_at) ? result.data!.sent_at : 0;
+        return result;
+      } catch (error) {
+        uncertain = dispatchFlag(error, 'dispatched_unknown');
+        throw error;
+      } finally {
+        delivery.finish(uncertain, sentAt);
+      }
+    });
+    if (!result) throw Object.assign(new CommandError(delivery.error || 'Check the previous Pi send first.'), { data: { not_started: true } });
+    return result;
   }
 
   async loadPiPromptCapability(agent: Agent): Promise<PiPromptCapability> {
@@ -2012,6 +2105,15 @@ class RelayStore {
   private handleCommandResult(relayId: string, result: CommandResult): void {
     const pending = this.pendingRequests.get(result.request_id);
     if (!pending || pending.relayId !== relayId) return;
+    if (result.phase === 'streaming' && result.ok && pending.onStream && result.action === pending.action) {
+      resetPendingDeadline(pending, () => {
+        pending.cleanup?.();
+        this.pendingRequests.delete(result.request_id);
+        pending.reject(dispatchedUnknownError('Conversation stream timed out'));
+      }, 30_000);
+      pending.onStream(result);
+      return;
+    }
     if (result.phase === 'accepted') {
       if (pending.action === 'agent_start') {
         this.showToast('Start accepted; waiting for confirmation…');
@@ -2162,13 +2264,33 @@ class RelayStore {
       limit,
       retry: request.retry,
       observe: this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_activity') === true,
+      ...this.conversationToolSummaryRequest(agent),
     }, 20_000, request.signal);
     return normalizeConversationPage(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 
-  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string): Promise<import('./types').ConversationBatch> {
-    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId }, 15_000, signal);
+  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta = false): Promise<import('./types').ConversationBatch> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}), ...this.conversationToolSummaryRequest(agent) }, 15_000, signal);
     return normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  private conversationToolSummaryRequest(agent: Agent): { tool_summaries?: true } {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_tool_details') ? { tool_summaries: true } : {};
+  }
+
+  async getConversationToolDetail(agent: Agent, detailRef: string, signal: AbortSignal): Promise<import('./types').ConversationTool> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_tool_detail', detail_ref: detailRef }, 20_000, signal);
+    return normalizeConversationToolDetail(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  supportsConversationStream(agent: Agent): boolean {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_stream') === true;
+  }
+
+  async streamConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, receive: (batch: import('./types').ConversationBatch) => void): Promise<void> {
+    await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, stream: true, ...this.conversationToolSummaryRequest(agent) }, 30_000, signal, result => {
+      receive(normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs')));
+    });
   }
 
   stopConversationUpdates(agent: Agent, subscriptionId: string): void {
@@ -2180,8 +2302,8 @@ class RelayStore {
     this.panes.readPane(agent, force, lines);
   }
 
-  watchPane(agent: Agent): void {
-    this.panes.watchPane(agent);
+  watchPane(agent: Agent, lines?: number): boolean {
+    return this.panes.watchPane(agent, lines);
   }
 
   unwatchPane(agent: Agent): void {

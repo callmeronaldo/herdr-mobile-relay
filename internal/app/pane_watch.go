@@ -114,7 +114,7 @@ func (s *Server) runPaneWatch(watch *paneWatch, knownFingerprint string) {
 			return
 		}
 		response, frame := s.readPaneWatchFrame(watch)
-		if frame != nil {
+		if frame != nil && s.paneWatchCurrent(watch) {
 			var acknowledged *paneWatchFrame
 			if knownFingerprint == frame.contentFingerprint {
 				acknowledged = &paneWatchFrame{
@@ -250,6 +250,10 @@ func paneWatchNeedsFrameRead(
 }
 
 func (s *Server) paneWatchCurrent(watch *paneWatch) bool {
+	if watch.target.TerminalID != "" && validateExactPaneTarget(s.state, protocol.Inbound{Type: "watch_pane", PaneID: watch.paneID, Target: &watch.target}, true) != nil {
+		watch.cancel()
+		return false
+	}
 	s.paneWatchMu.Lock()
 	defer s.paneWatchMu.Unlock()
 	return s.paneWatches[watch.client.ID()] == watch

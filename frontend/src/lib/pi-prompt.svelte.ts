@@ -1,4 +1,4 @@
-import { agentNeedsInspection } from './agents';
+import { agentKind, agentNeedsInspection, agentNeedsResponse } from './agents';
 import { targetRefForAgent, targetStoreKey } from './resource-id';
 import type { Agent, FrontendTargetRef } from './types';
 
@@ -22,6 +22,21 @@ export interface PiPromptCapability {
   transport: unknown;
 }
 
+export interface PiEditorSnapshot extends PiPromptCapability {
+  draft: string;
+  revision: string;
+}
+
+export function piEditorTarget(agent: Agent): boolean {
+  return agentKind(agent.agent) === 'pi' && !agentNeedsInspection(agent) && !agentNeedsResponse(agent) && Boolean(agent.agent_session_id);
+}
+
+export function validPiEditorText(text: string): boolean {
+  const bytes = new TextEncoder().encode(text);
+  return Boolean(text.trim()) && Array.from(text).length <= 100_000 && new TextDecoder().decode(bytes) === text
+    && !/[\x00-\x08\x0b-\x1f\x7f]/.test(text);
+}
+
 export function piPromptTarget(agent: Agent): boolean {
   return agent.agent === 'pi' && agent.status?.trim().toLowerCase() === 'blocked' && agentNeedsInspection(agent) && Boolean(agent.agent_session_id);
 }
@@ -38,6 +53,12 @@ export class PiPromptDelivery {
   get uncertain() { return this.phase !== 'idle' && !this.pending; }
   get handed() { return this.phase === 'sent'; }
   get error() { return this.phase === 'unavailable' ? 'Pi sends need storage and Web Locks.' : ''; }
+  private completedEditor = $state.raw<{ text: string; unchanged: boolean } | null>(null);
+  private editorEdits = 0;
+  get editorSubmission() { return this.completedEditor; }
+  get editorEditVersion() { return this.editorEdits; }
+  editorChanged() { this.editorEdits += 1; }
+  completeEditor(text: string, unchanged: boolean) { this.completedEditor = { text, unchanged }; }
   private users = 0;
 
   constructor(private readonly key: string | null = null, private readonly onIdle: () => void = () => {}) {
@@ -108,7 +129,7 @@ export function piPromptDelivery(agent: Agent): PiPromptDelivery {
   if (!key) return new PiPromptDelivery();
   let delivery = deliveries.get(key);
   if (!delivery) {
-    delivery = new PiPromptDelivery(agent.agent === 'pi' && agent.agent_session_id ? `herdr_pi_send:${key}` : null, () => { if (deliveries.get(key) === delivery) deliveries.delete(key); });
+    delivery = new PiPromptDelivery(agentKind(agent.agent) === 'pi' && agent.agent_session_id ? `herdr_pi_send:${key}` : null, () => { if (deliveries.get(key) === delivery) deliveries.delete(key); });
     deliveries.set(key, delivery);
   }
   return delivery;

@@ -20,6 +20,10 @@ func (s *Server) handleReadPane(ctx context.Context, client *transport.ClientCon
 	request := s.paneReadRequest(client, inbound)
 	s.stopPaneWatch(client.ID(), inbound.PaneID)
 	resp := s.preparePaneResponse(request, s.dispatcher.HandleReadPane(ctx, request))
+	if inbound.Target != nil && validateExactPaneTarget(s.state, inbound, true) != nil {
+		s.hub.Send(client, protocol.ErrorResponse(inbound.RequestID, protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})))
+		return
+	}
 	resp["request_id"] = inbound.RequestID
 	if inbound.Target != nil {
 		resp["target"] = *inbound.Target
@@ -104,7 +108,10 @@ func (s *Server) classifyPaneResponse(request coordinator.PaneReadRequest, respo
 	if agent != nil {
 		agentName = agent.Agent
 	}
-	classification := question.Classify(content, agentName)
+	var classification question.Classification
+	if agent == nil || !agent.Shell {
+		classification = question.Classify(content, agentName)
+	}
 	liveDialog := false
 	if agent != nil && (agent.ProbeGoverned() || agent.StrictAttention) {
 		live, _ := question.ClassifyLive(content, agentName)
@@ -199,11 +206,22 @@ func unchangedPaneResponse(knownFingerprint string, response map[string]any) map
 		return nil
 	}
 	paneID, _ := response["pane_id"].(string)
-	return map[string]any{
+	unchanged := map[string]any{
 		"type":                "pane_unchanged",
 		"request_id":          response["request_id"],
 		"pane_id":             paneID,
 		"content_fingerprint": fingerprint,
 		"target":              response["target"],
 	}
+	// Content is unchanged, but classification and input-safety metadata are
+	// still freshly evaluated by preparePaneResponse and must reach the phone.
+	for _, key := range []string{
+		"format", "truncated", "viewport_only", "viewport_rows", "resize_settling",
+		"no_echo", "no_echo_prompt", "attention_kind", "prompt", "command", "options", "interaction",
+	} {
+		if value, exists := response[key]; exists {
+			unchanged[key] = value
+		}
+	}
+	return unchanged
 }

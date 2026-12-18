@@ -5,6 +5,34 @@ import { captureClipboard, copiedText, distanceFromBottom, saveDeviceCredential 
 import { boot, closeSocket, commands, composerTarget, connectFedora, fedora, handshake, lastCommand, reply, server, setAutoCommands, setConversationFixture, socketCount, type ConversationFixture } from '../support/journey-relay';
 import editFixture from '../../../contracts/fixtures/conversation_edit_diff.json' with { type: 'json' };
 
+test('conversation view uses a 30-line realtime pane watch instead of repeated full reads', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('herdr_default_agent_view', 'conversation'));
+  await connectFedora(page, {
+    capabilities: ['conversation_history', 'pane_realtime_delta'],
+  });
+  await server(page, 0, {
+    type: 'agents',
+    agents: [{
+      ...composerTarget, status: 'working', project: 'Stream app', agent: 'pi', conversation_history_available: true,
+    }],
+  });
+  await page.getByRole('button', { name: 'Open Stream app on Fedora' }).click();
+  await expect(page.getByRole('heading', { name: 'Conversation', exact: true })).toBeVisible();
+
+  await expect.poll(async () => (await commands(page)).findLast(command => command.type === 'read_pane'))
+    .toMatchObject({ lines: 30, content_fingerprint: '' });
+  const initialRead = (await commands(page)).findLast(command => command.type === 'read_pane')!;
+  await server(page, 0, {
+    type: 'pane_content', request_id: initialRead.request_id, pane_id: 'w1:p1',
+    target: composerTarget, content: 'Pi is waiting for input', content_fingerprint: 'stream-pane-1',
+    format: 'ansi', no_echo: false,
+  });
+  await expect.poll(async () => (await commands(page)).findLast(command => command.type === 'watch_pane'))
+    .toMatchObject({ lines: 30, content_fingerprint: 'stream-pane-1' });
+  await page.waitForTimeout(2_200);
+  expect((await commands(page)).filter(command => command.type === 'read_pane')).toHaveLength(1);
+});
+
 test('reads and replies from native conversation history', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('herdr_default_agent_view', 'terminal');
@@ -1329,4 +1357,44 @@ test('phone feedback integrated history loads on upward demand and explicit acti
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toHaveLength(24);
   expect((await commands(page)).filter(command => ['submit_prompt', 'send_terminal_text', 'send_keys'].includes(String(command.type)))).toHaveLength(0);
+});
+
+
+test('Pi tool payloads are fetched only when expanded, with explicit refresh for live changes', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('herdr_default_agent_view', 'terminal');
+    localStorage.setItem('herdr-conversation-view', 'chat');
+  });
+  await connectFedora(page, { capabilities: ['conversation_history', 'conversation_activity', 'conversation_tool_details'] });
+  const first = 'a'.repeat(43), second = 'b'.repeat(43);
+  const tool = { id: 'tool', name: 'bash', summary: 'make', state: 'running', detail_ref: first };
+  const entry = { id: 'live:tool', role: 'assistant', text: 'Building', tools: [tool] };
+  const capabilities = { source: 'pi_events', active_branch: true };
+  await setConversationFixture(page, { entries: [], provisional: [entry], sourceRevision: 'r', capabilities, sequence: 1, total: 0 });
+  await server(page, 0, { type: 'agents', agents: [{ pane_id: 'w1:p1', project: 'Lazy tool', agent: 'pi', status: 'working', agent_session_id: 'pi-session', conversation_history_available: true }] });
+  await page.getByRole('button', { name: 'Open Lazy tool on Fedora' }).click();
+  await page.getByRole('button', { name: 'Conversation history' }).click();
+  const history = await lastCommand(page, 'get_conversation_history');
+  expect(history.tool_summaries).toBe(true);
+  await expect(page.getByText('Building', { exact: true })).toBeVisible();
+  const reads = async () => (await commands(page)).filter(command => command.type === 'get_conversation_tool_detail');
+  expect(await reads()).toHaveLength(0);
+  await page.locator('.chat-tool-group > summary').click();
+  const card = page.locator('.chat-tool-items details');
+  await expect(card.locator('summary')).toContainText('make');
+  expect(await reads()).toHaveLength(0);
+  await card.locator('summary').click();
+  const request = await lastCommand(page, 'get_conversation_tool_detail');
+  expect(request).toMatchObject({ detail_ref: first, pane_id: 'w1:p1' });
+  await reply(page, request, { id: 'tool', name: 'bash', state: 'running', input: '{"command":"make"}', output: 'first output' });
+  await expect(card.getByText('first output', { exact: true })).toBeVisible();
+  await reply(page, await lastCommand(page, 'get_conversation_updates'), { kind: 'batch', subscription_id: 'fixture-subscription', source_revision: 'r', sequence: 2, entries: [{ ...entry, tools: [{ ...tool, detail_ref: second }] }], remove: [], state: 'generating', capabilities });
+  await expect(card.getByRole('button', { name: 'Refresh tool detail' })).toBeVisible();
+  expect(await reads()).toHaveLength(1);
+  await card.getByRole('button', { name: 'Refresh tool detail' }).click();
+  await expect.poll(async () => (await reads()).length).toBe(2);
+  const refresh = (await reads()).at(-1)!;
+  expect(refresh.detail_ref).toBe(second);
+  await reply(page, refresh, { id: 'tool', name: 'bash', state: 'completed', output: 'finished output' });
+  await expect(card.getByText('finished output', { exact: true })).toBeVisible();
 });

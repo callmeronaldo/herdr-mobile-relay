@@ -133,9 +133,10 @@ type Server struct {
 	// Optional test hook between history loading and tuple revalidation.
 	conversationHistoryReadObserver func()
 
-	conversationLiveMu  sync.Mutex
-	conversationFeeds   map[string]*conversationFeed
-	conversationClients map[string]*conversationFeed
+	conversationLiveMu      sync.Mutex
+	conversationFeeds       map[string]*conversationFeed
+	conversationClients     map[string]*conversationFeed
+	conversationToolDetails conversation.ToolDetailCache
 
 	paneWatchMu sync.Mutex
 	paneWatches map[string]*paneWatch
@@ -156,7 +157,9 @@ type Server struct {
 func newBackend(cfg *config.Config) backend.Backend {
 	switch cfg.Backend {
 	case "hc":
-		return hc.New(cfg.SocketPath)
+		client := hc.New(cfg.SocketPath)
+		client.SetNodeLookupScript(filepath.Join(cfg.ReleaseRoot, "current", "relay", "common.sh"))
+		return client
 	case "rex":
 		return rex.New(cfg.SocketPath)
 	}
@@ -170,6 +173,7 @@ func New(cfg *config.Config, version, revision string, logger *slog.Logger) *Ser
 	_, clipboardRead, _ := clipboard.Reader()
 	pollInterval := time.Duration(cfg.PollInterval * float64(time.Second))
 	poller := coordinator.NewPoller(herdrClient, state, pollInterval, logger)
+	poller.SetTerminalSessions(cfg.SharedTerminals())
 
 	home, _ := os.UserHomeDir()
 	hostname, _ := os.Hostname()

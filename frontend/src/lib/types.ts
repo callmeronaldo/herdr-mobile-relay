@@ -251,6 +251,7 @@ export interface Agent {
   raw_pane_id: string;
   pane_id: string;
   agent?: string;
+  shell?: boolean;
   name?: string;
   status?: string;
   raw_status?: string;
@@ -328,6 +329,8 @@ export interface ConversationTool {
   error?: boolean;
   truncated?: boolean;
   diff?: ConversationEditDiff;
+  detailRef?: string;
+  summary?: string;
 }
 
 export interface ConversationEntry {
@@ -399,6 +402,12 @@ export interface ConversationCapabilities {
   active_branch: boolean;
 }
 
+export interface ConversationTextPatch {
+  id: string;
+  baseBytes: number;
+  append: string;
+}
+
 export interface ConversationBatch {
   subscriptionId: string;
   kind: 'batch' | 'reset' | 'heartbeat';
@@ -406,6 +415,7 @@ export interface ConversationBatch {
   sequence: number;
   entries: ConversationEntry[];
   remove: string[];
+  textPatches?: ConversationTextPatch[];
   state: string;
   capabilities?: ConversationCapabilities;
 }
