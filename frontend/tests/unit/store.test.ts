@@ -165,6 +165,56 @@ describe('relay command store', () => {
     }
   });
 
+  it('opts in to tool summaries and requests a scoped detail only explicitly', async () => {
+    const socket = connectRelay({ capabilities: ['conversation_history', 'conversation_tool_details', 'conversation_edit_diffs'] });
+    const config = get(relayStore.relayConfigs)[0];
+    const agent = { ...preferenceAgent(config.id, 'w1:p1', 'terminal'), agent: 'pi' };
+    const ref = 'a'.repeat(43);
+    const pending = relayStore.getConversationHistory(agent);
+    const request = await vi.waitFor(() => {
+      const sent = socket.messages().find(message => message.type === 'get_conversation_history');
+      expect(sent).toMatchObject({ tool_summaries: true });
+      return sent!;
+    });
+    socket.message({ type: 'command_result', request_id: request.request_id, ok: true, phase: 'completed', data: {
+      available: true, has_more: false, state: 'ready', mode: 'recent', entries: [{ id: 'entry', role: 'assistant', tools: [{ name: 'read', detail_ref: ref, summary: 'main.cpp' }] }],
+    } });
+    const tool = (await pending).entries[0].tools![0];
+    expect(tool).toMatchObject({ detailRef: ref, summary: 'main.cpp', input: '', output: '' });
+    expect(socket.messages().some(message => message.type === 'get_conversation_tool_detail')).toBe(false);
+    const detail = relayStore.getConversationToolDetail(agent, ref, new AbortController().signal);
+    const read = await vi.waitFor(() => {
+      const sent = socket.messages().find(message => message.type === 'get_conversation_tool_detail');
+      expect(sent).toMatchObject({ detail_ref: ref, target: targetRefForAgent(agent) });
+      return sent!;
+    });
+    socket.message({ type: 'command_result', request_id: read.request_id, ok: true, phase: 'completed', data: { name: 'read', output: 'complete source' } });
+    expect(await detail).toMatchObject({ name: 'read', output: 'complete source' });
+  });
+
+  it('delivers continuous updates on one request and drops frames after abort', async () => {
+    const socket = connectRelay({ capabilities: ['conversation_activity', 'conversation_stream'] });
+    const config = get(relayStore.relayConfigs)[0];
+    const agent = preferenceAgent(config.id, 'w1:p1', 'terminal');
+    const controller = new AbortController();
+    const receive = vi.fn();
+    expect(relayStore.supportsConversationStream(agent)).toBe(true);
+    const pending = relayStore.streamConversationUpdates(agent, 'rev', 0, controller.signal, 'sub', receive);
+    const rejected = expect(pending).rejects.toThrow();
+    const request = socket.messages().find(message => message.type === 'get_conversation_updates');
+    expect(request).toMatchObject({ stream: true, after: 0, subscription_id: 'sub' });
+    const event = (sequence: number) => socket.message({ type: 'command_result', request_id: request!.request_id, action: 'get_conversation_updates', ok: true, phase: 'streaming', data: {
+      kind: 'batch', subscription_id: 'sub', source_revision: 'rev', sequence, entries: [], remove: [], state: 'ready',
+    } });
+    event(1); event(2); event(3);
+    expect(receive.mock.calls.map(([batch]) => batch.sequence)).toEqual([1, 2, 3]);
+    expect(socket.messages().filter(message => message.type === 'get_conversation_updates')).toHaveLength(1);
+    controller.abort();
+    await rejected;
+    event(4);
+    expect(receive).toHaveBeenCalledTimes(3);
+  });
+
   it.each(['reader', 'controller'] as const)('only acknowledges a done pane as a controller (%s)', async (role) => {
     const socket = connectRelay({ capabilities: [] });
     socket.message({ type: 'agents', agents: [{ ...exactAgentFields(), pane_id: 'w1:p1', agent: 'codex', status: 'succeeded', status_since_at: 100 }] });
@@ -616,7 +666,7 @@ describe('relay command store', () => {
     });
     const socket = MockWebSocket.instances.at(-1)!;
     expect(socket.url).toBe('wss://fedora.example/ws?region=test');
-    expect(socket.protocols).toBe('herdr-e2ee-v2');
+    expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
     socket.open();
     await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
     const hello = JSON.parse(socket.sent[0]);
@@ -649,7 +699,7 @@ describe('relay command store', () => {
       expiresAt: Date.now() + 60_000,
     });
     relayStore.addRelay(relay);
-    expect(MockWebSocket.instances.at(-1)?.protocols).toBe('herdr-e2ee-v2');
+    expect(MockWebSocket.instances.at(-1)?.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
   });
 
   it('persists an iOS invitation only after the standalone app opens', () => {
@@ -723,7 +773,7 @@ describe('relay command store', () => {
         kind: 'invitation', id: 'invitation-browser01', secret: 'A'.repeat(43),
       });
       expect(MockWebSocket.instances).toHaveLength(1);
-      expect(MockWebSocket.instances[0].protocols).toBe('herdr-e2ee-v2');
+      expect(MockWebSocket.instances[0].protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
       expect(get(relayStore.connections).get(relayId)?.pairingDeferred).toBe(false);
       expect(replace).toHaveBeenCalledWith({ retained: true }, '', '/pair?source=test');
       expect(location.hash).toBe('');
@@ -740,7 +790,7 @@ describe('relay command store', () => {
       expect(relayStore.pairDeferredRelay(relayId)).toBe(true);
       expect(MockWebSocket.instances).toHaveLength(1);
       const socket = MockWebSocket.instances[0];
-      expect(socket.protocols).toBe('herdr-e2ee-v2');
+      expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
       socket.open();
       await vi.waitFor(() => expect(socket.sent).toHaveLength(1));
       expect(JSON.parse(socket.sent[0])).toMatchObject({ auth_kind: 'invitation', auth_id: 'bootstrap' });
@@ -990,7 +1040,7 @@ describe('relay command store', () => {
 
     expect(store.get(relayId)).toMatchObject({ kind: 'invitation', id: 'invitation-cold01', version: 1 });
     expect(MockWebSocket.instances).toHaveLength(1);
-    expect(MockWebSocket.instances[0].protocols).toBe('herdr-e2ee-v2');
+    expect(MockWebSocket.instances[0].protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
   });
 
   it.each([false, true])('imports a scanned link without touching the address (invitation: %s)', (invitation) => {
@@ -1862,6 +1912,70 @@ describe('relay command store', () => {
     setTerminalHistoryLines(1_000);
   });
 
+  it('reuses terminal fingerprints only for the matching line budget', () => {
+    const socket = connectRelay();
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'idle', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const first = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(first).toMatchObject({ lines: 30, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: first.request_id, pane_id: 'w1:p1', target,
+      content: 'short snapshot', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+
+    relayStore.readPane(agent, false, 30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+
+    relayStore.readPane(agent, true, 100);
+    const wider = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(wider).toMatchObject({ lines: 100, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: wider.request_id, pane_id: 'w1:p1', target,
+      content: 'long snapshot', content_fingerprint: 'fp-100', format: 'ansi', no_echo: false,
+    });
+
+    relayStore.readPane(agent, false, 100);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 100, content_fingerprint: 'fp-100' });
+    relayStore.readPane(agent, false, 30);
+    const narrow = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(narrow).toMatchObject({ lines: 30, content_fingerprint: '' });
+    socket.message({
+      type: 'pane_content', request_id: narrow.request_id, pane_id: 'w1:p1', target,
+      content: 'short snapshot', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)?.content).toBe('short snapshot');
+    relayStore.readPane(agent, false, 30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+  });
+
+  it('starts the conversation pane watch with the same line budget as its initial read', () => {
+    const socket = connectRelay({ capabilities: ['pane_realtime_delta'] });
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'working', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const read = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(relayStore.watchPane(agent, 30)).toBe(false);
+    expect(socket.messages().some(message => message.type === 'watch_pane')).toBe(false);
+
+    socket.message({
+      type: 'pane_content', request_id: read.request_id, pane_id: 'w1:p1', target,
+      content: 'conversation context', content_fingerprint: 'fp-30', format: 'ansi', no_echo: false,
+    });
+    expect(socket.messages().findLast(message => message.type === 'watch_pane'))
+      .toMatchObject({ lines: 30, content_fingerprint: 'fp-30' });
+    relayStore.unwatchPane(agent);
+    expect(socket.messages().findLast(message => message.type === 'unwatch_pane'))
+      .toMatchObject({ pane_id: 'w1:p1' });
+  });
+
   it.each([100, 500, 1_000, 10_000] as const)('preserves %i-line history during repeated manual context refreshes', async lines => {
     vi.useFakeTimers();
     setTerminalHistoryLines(lines);
@@ -1887,6 +2001,43 @@ describe('relay command store', () => {
     }
     panel.unmount();
     expect(socket.sent.map(payload => JSON.parse(payload)).filter(message => message.type.startsWith('send_'))).toHaveLength(0);
+  });
+
+  it('refreshes pane observation metadata on an unchanged response', () => {
+    let now = 10;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const socket = connectRelay();
+    socket.message({ type: 'agents', agents: [{ pane_id: 'w1:p1', status: 'blocked', agent: 'pi', ...exactAgentFields() }] });
+    const agent = get(relayStore.agents)[0];
+    const target = exactWireScope('w1:p1', agent.relay_id).target;
+
+    relayStore.readPane(agent, true, 30);
+    const first = socket.messages().findLast(message => message.type === 'read_pane')!;
+    socket.message({
+      type: 'pane_content', request_id: first.request_id, pane_id: 'w1:p1', target,
+      content: 'Password:', content_fingerprint: 'secret-prompt', format: 'ansi',
+      no_echo: true, no_echo_prompt: 'Password:',
+    });
+    now = 20;
+    relayStore.readPane(agent, false, 30);
+    const unchangedRead = socket.messages().findLast(message => message.type === 'read_pane')!;
+    expect(unchangedRead.content_fingerprint).toBe('secret-prompt');
+
+    now = 30;
+    socket.message({
+      type: 'pane_unchanged', request_id: unchangedRead.request_id, pane_id: 'w1:p1', target,
+      content_fingerprint: 'secret-prompt', format: 'ansi', no_echo: true,
+      no_echo_prompt: 'Password:', attention_kind: 'none',
+    });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)).toMatchObject({
+      readStartedAt: 20, receivedAt: 30, noEcho: true, noEchoPrompt: 'Password:',
+    });
+    now = 40;
+    relayStore.readPane(agent, false, 30);
+    const legacyRead = socket.messages().findLast(message => message.type === 'read_pane')!;
+    socket.message({ type: 'pane_unchanged', request_id: legacyRead.request_id, pane_id: 'w1:p1', target, content_fingerprint: 'secret-prompt' });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)?.receivedAt).toBe(30);
+    expect(socket.messages().findLast(message => message.type === 'read_pane')).toMatchObject({ lines: 30, content_fingerprint: '' });
   });
 
   it('correlates inspection freshness with read issuance, not a delayed response arrival', () => {
@@ -2941,7 +3092,7 @@ describe('relay command store', () => {
     const before = localStorage.getItem('herdr_device_auth_v1');
     relayStore.addRelay(relay);
     const socket = MockWebSocket.instances[0];
-    expect(socket.protocols).toBe('herdr-e2ee-v2');
+    expect(socket.protocols).toEqual(['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
     if (opened) {
       socket.open();
       await vi.waitFor(() => expect(socket.sent).toHaveLength(1));

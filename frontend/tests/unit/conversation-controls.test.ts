@@ -34,7 +34,8 @@ beforeEach(() => {
   agent.generation! += 1;
   securityState.set({ locked: false } as never);
   relayStore.connections.set(new Map([[agent.relay_id, connection]] as never));
-  for (const method of ['readPane', 'watchPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  for (const method of ['readPane', 'unwatchPane'] as const) vi.spyOn(relayStore, method).mockImplementation(() => {});
+  vi.spyOn(relayStore, 'watchPane').mockReturnValue(false);
   vi.spyOn(relayStore, 'getConversationHistory').mockResolvedValue({ available: true, entries: [], hasMore: false, total: 0, reason: '' });
   vi.spyOn(relayStore, 'sendToAgent').mockResolvedValue(receipt);
   vi.spyOn(relayStore, 'answerQuestion').mockResolvedValue(receipt);
@@ -74,11 +75,13 @@ it('keeps genuine assistant and tool code blocks, not raw terminal output', asyn
   const view = conversation();
   await view.rerender({ frame: frame() });
   expect(await screen.findByText('const answer = 42;')).toBeVisible();
-  expect(document.querySelector('.conversation-tools details')).toBeNull();
+  await waitFor(() => expect(view.component.getTools().mode).toBe('chat'));
+  expect(document.querySelector('.chat-tool-group')?.hasAttribute('open')).toBe(false);
+  expect(screen.queryByText(/export const kept = true;/)).not.toBeInTheDocument();
   view.component.setMode('activity');
   await waitFor(() => expect(view.component.getTools().mode).toBe('activity'));
-  document.querySelector('.conversation-tools details')!.setAttribute('open', '');
-  expect(screen.getByText(/export const kept = true;/)).toBeVisible();
+  await fireEvent.click(document.querySelector<HTMLElement>('.conversation-tools details summary')!);
+  expect(await screen.findByText(/export const kept = true;/)).toBeVisible();
   uncluttered();
 });
 

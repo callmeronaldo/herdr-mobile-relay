@@ -7,7 +7,7 @@ import { inputContextIdentity } from './input-target-state';
 import { terminalInputDelivery } from './terminal-input-delivery.svelte';
 import { piPromptTarget, piPromptDelivery, validPiPromptText, type PiPromptCapability, type PiPromptLease } from './pi-prompt.svelte';
 import { clearConversationPreviews, clearConversationPreviewsForRelay } from './conversation-cache-control';
-import { normalizeConversationBatch, normalizeConversationPage } from './conversation-page';
+import { normalizeConversationBatch, normalizeConversationPage, normalizeConversationToolDetail } from './conversation-page';
 import {
   AttachmentBatchController,
   type AttachmentUploadCallbacks,
@@ -218,6 +218,7 @@ interface PendingOperation {
 }
 
 interface PendingRequest extends PendingOperation {
+  onStream?: (result: CommandResult) => void;
   action: string;
   actionId?: string;
   resolve: (result: CommandResult) => void;
@@ -1403,7 +1404,6 @@ class RelayStore {
     for (const paneId of this.blockedSnapshotMisses.keys()) {
       if (paneId.startsWith(`${relayId}::`)) this.blockedSnapshotMisses.delete(paneId);
     }
-    this.panes.clearPendingReads();
     this.publishAgents('relay removal');
   }
 
@@ -1484,6 +1484,7 @@ class RelayStore {
     timeoutMs = payload.type === 'agent_start' ? AGENT_START_TIMEOUT_MS : COMMAND_TIMEOUT_MS,
     allowProtocolMismatch = false,
     signal?: AbortSignal,
+    onStream?: (result: CommandResult) => void,
   ): Promise<CommandResult> {
     const connection = this.connectionsValue.get(relayId);
     if (!connection || connection.status !== 'connected') {
@@ -1536,6 +1537,7 @@ class RelayStore {
           ...base,
           action: String(payload.action || payload.type),
           actionId: actionId || undefined,
+          onStream,
         };
       },
     });
@@ -1720,14 +1722,14 @@ class RelayStore {
   }
 
 
-  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal): Promise<CommandResult> {
+  sendToAgent(agent: Agent, payload: Record<string, any>, timeoutMs?: number, signal?: AbortSignal, onStream?: (result: CommandResult) => void): Promise<CommandResult> {
     const identity = agentTargetPayload(agent);
     if (!identity) return Promise.reject(new CommandError('This agent no longer has an exact terminal identity'));
     return this.sendCommand(agent.relay_id, {
       ...payload,
       pane_id: agent.raw_pane_id,
       ...identity,
-    }, timeoutMs, false, signal);
+    }, timeoutMs, false, signal, onStream);
   }
 
   async loadPiPromptCapability(agent: Agent): Promise<PiPromptCapability> {
@@ -2012,6 +2014,15 @@ class RelayStore {
   private handleCommandResult(relayId: string, result: CommandResult): void {
     const pending = this.pendingRequests.get(result.request_id);
     if (!pending || pending.relayId !== relayId) return;
+    if (result.phase === 'streaming' && result.ok && pending.onStream && result.action === pending.action) {
+      resetPendingDeadline(pending, () => {
+        pending.cleanup?.();
+        this.pendingRequests.delete(result.request_id);
+        pending.reject(dispatchedUnknownError('Conversation stream timed out'));
+      }, 30_000);
+      pending.onStream(result);
+      return;
+    }
     if (result.phase === 'accepted') {
       if (pending.action === 'agent_start') {
         this.showToast('Start accepted; waiting for confirmation…');
@@ -2162,13 +2173,33 @@ class RelayStore {
       limit,
       retry: request.retry,
       observe: this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_activity') === true,
+      ...this.conversationToolSummaryRequest(agent),
     }, 20_000, request.signal);
     return normalizeConversationPage(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
   }
 
-  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string): Promise<import('./types').ConversationBatch> {
-    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId }, 15_000, signal);
+  async getConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, textDelta = false): Promise<import('./types').ConversationBatch> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, ...(textDelta ? { text_delta: true } : {}), ...this.conversationToolSummaryRequest(agent) }, 15_000, signal);
     return normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  private conversationToolSummaryRequest(agent: Agent): { tool_summaries?: true } {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_tool_details') ? { tool_summaries: true } : {};
+  }
+
+  async getConversationToolDetail(agent: Agent, detailRef: string, signal: AbortSignal): Promise<import('./types').ConversationTool> {
+    const result = await this.sendToAgent(agent, { type: 'get_conversation_tool_detail', detail_ref: detailRef }, 20_000, signal);
+    return normalizeConversationToolDetail(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs'));
+  }
+
+  supportsConversationStream(agent: Agent): boolean {
+    return this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_stream') === true;
+  }
+
+  async streamConversationUpdates(agent: Agent, sourceRevision: string, after: number, signal: AbortSignal, subscriptionId: string, receive: (batch: import('./types').ConversationBatch) => void): Promise<void> {
+    await this.sendToAgent(agent, { type: 'get_conversation_updates', source_revision: sourceRevision, after, subscription_id: subscriptionId, stream: true, ...this.conversationToolSummaryRequest(agent) }, 30_000, signal, result => {
+      receive(normalizeConversationBatch(result.data, this.connectionsValue.get(agent.relay_id)?.capabilities.includes('conversation_edit_diffs')));
+    });
   }
 
   stopConversationUpdates(agent: Agent, subscriptionId: string): void {
@@ -2176,12 +2207,16 @@ class RelayStore {
     void this.sendToAgent(agent, { type: 'unwatch_conversation', subscription_id: subscriptionId }, 3000).catch(() => {});
   }
 
-  readPane(agent: Agent, force = false, lines?: number): void {
-    this.panes.readPane(agent, force, lines);
+  readPane(agent: Agent, force = false, lines?: number, retryMs?: number): void {
+    this.panes.readPane(agent, force, lines, retryMs);
   }
 
-  watchPane(agent: Agent): void {
-    this.panes.watchPane(agent);
+  watchPane(agent: Agent, lines?: number): boolean {
+    return this.panes.watchPane(agent, lines);
+  }
+
+  paneWatchStarted(agent: Agent): boolean {
+    return this.panes.paneWatchStarted(agent);
   }
 
   unwatchPane(agent: Agent): void {

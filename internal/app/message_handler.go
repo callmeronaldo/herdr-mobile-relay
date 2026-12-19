@@ -67,7 +67,7 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 	if auditedWrite {
 		s.recordWriteAudit(client, inbound, nil)
 	}
-	if !coordinated {
+	if !coordinated && !(action == "get_conversation_updates" && inbound.Stream) {
 		admitted()
 	}
 
@@ -105,6 +105,8 @@ func (s *Server) handleMessage(ctx context.Context, client *transport.ClientConn
 		s.handleConversationHistory(client, inbound)
 	case "get_conversation_updates":
 		s.handleConversationUpdates(client, inbound)
+	case "get_conversation_tool_detail":
+		s.handleConversationToolDetail(client, inbound)
 	case "unwatch_conversation":
 		reply := s.reply(client, inbound.RequestID, action, inbound.PaneID)
 		if inbound.SubscriptionID == "" {

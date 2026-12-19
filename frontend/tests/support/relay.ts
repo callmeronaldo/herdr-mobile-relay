@@ -13,7 +13,10 @@ export class MockWebSocket {
   onerror: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   constructor(readonly url: string, readonly protocols?: string | string[]) { MockWebSocket.instances.push(this); }
-  get protocol() { return typeof this.protocols === 'string' ? this.protocols : ''; }
+  get protocol() {
+    // This mock is the legacy JSON peer; binary negotiation has its own codec tests.
+    return typeof this.protocols === 'string' ? this.protocols : this.protocols?.includes('herdr-e2ee-v2') ? 'herdr-e2ee-v2' : '';
+  }
   send(payload: string) { this.sent.push(payload); }
   close() { this.readyState = MockWebSocket.CLOSED; }
   open() { this.readyState = MockWebSocket.OPEN; this.onopen?.(); }

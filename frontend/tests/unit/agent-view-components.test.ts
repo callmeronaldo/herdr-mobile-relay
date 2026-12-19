@@ -162,15 +162,24 @@ describe('agent view controls and conversation loading hook', () => {
     expect(paneAgentViewOverrides).toBeDefined();
   });
 
-  it.each([null, 'invalid', 'activity', 'conversation'])('defaults to clean Conversation and remembers explicit mode %s', async (saved) => {
+  it.each([null, 'invalid', 'activity', 'conversation', 'chat'])('defaults to Chat and remembers explicit mode %s', async (saved) => {
     if (saved) localStorage.setItem('herdr-conversation-view', saved);
     vi.spyOn(relayStore, 'getConversationHistory').mockResolvedValue(page({ entries: [
       { id: 'tool', timestamp: '', role: 'assistant', text: '', tools: [{ id: 'call', name: 'Default tool' }] },
     ] }));
     const view = render(ConversationHistory, { agent: agent() });
-    await waitFor(() => expect(view.component.getTools().mode).toBe(saved === 'activity' ? 'activity' : 'conversation'));
-    if (saved === 'activity') expect(await screen.findByText('Default tool')).toBeVisible();
-    else expect(screen.queryByText('Default tool')).not.toBeInTheDocument();
+    const mode = saved === 'activity' || saved === 'conversation' ? saved : 'chat';
+    await waitFor(() => expect(view.component.getTools().mode).toBe(mode));
+    if (mode === 'activity') expect(await screen.findByText('Default tool')).toBeVisible();
+    else if (mode === 'chat') {
+      const summary = (await screen.findByText('1 tool call')).closest('summary')!;
+      expect(within(summary).getByText('Default tool')).toBeVisible();
+      const group = summary.closest('details')!;
+      expect(group.querySelector('.chat-tool-items')).toBeNull();
+      await userEvent.setup().click(summary);
+      await waitFor(() => expect(group.querySelector('.chat-tool-items')).toBeVisible());
+      expect(within(group.querySelector('.chat-tool-items') as HTMLElement).getByText('Default tool')).toBeVisible();
+    } else expect(screen.queryByText('Default tool')).not.toBeInTheDocument();
     expect(relayStore.getConversationHistory).toHaveBeenCalledTimes(1);
     view.component.setMode('conversation');
     expect(localStorage.getItem('herdr-conversation-view')).toBe('conversation');

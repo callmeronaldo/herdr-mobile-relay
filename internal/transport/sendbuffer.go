@@ -18,6 +18,7 @@ type bufferedMessage struct {
 	data        []byte
 	messageType string
 	replaceable bool
+	written     chan struct{}
 }
 
 type sendBuffer struct {
@@ -45,6 +46,10 @@ func newSendBuffer(maxItems, maxBytes int) *sendBuffer {
 }
 
 func (b *sendBuffer) pushTyped(data []byte, kind string, replaceable bool) pushResult {
+	return b.pushMessage(data, kind, replaceable, nil)
+}
+
+func (b *sendBuffer) pushMessage(data []byte, kind string, replaceable bool, written chan struct{}) pushResult {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -69,27 +74,32 @@ func (b *sendBuffer) pushTyped(data []byte, kind string, replaceable bool) pushR
 		return pushRejected
 	}
 	copyData := append([]byte(nil), data...)
-	b.items = append(b.items, bufferedMessage{data: copyData, messageType: kind, replaceable: replaceable})
+	b.items = append(b.items, bufferedMessage{data: copyData, messageType: kind, replaceable: replaceable, written: written})
 	b.bytes += len(copyData)
 	b.ready.Signal()
 	return pushQueued
 }
 
 func (b *sendBuffer) Pop() ([]byte, bool) {
+	item, ok := b.popMessage()
+	return item.data, ok
+}
+
+func (b *sendBuffer) popMessage() (bufferedMessage, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for len(b.items) == 0 && !b.closed {
 		b.ready.Wait()
 	}
 	if len(b.items) == 0 {
-		return nil, false
+		return bufferedMessage{}, false
 	}
 	item := b.items[0]
 	copy(b.items, b.items[1:])
 	b.items[len(b.items)-1] = bufferedMessage{}
 	b.items = b.items[:len(b.items)-1]
 	b.bytes -= len(item.data)
-	return item.data, true
+	return item, true
 }
 
 func (b *sendBuffer) Close() {

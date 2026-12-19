@@ -56,7 +56,7 @@ it('recovers a mounted conversation after the reset history request fails during
   await waitFor(() => expect(history).toHaveBeenCalledTimes(3));
   await screen.findByText('Latest recorded reply');
   await waitFor(() => expect(updates).toHaveBeenCalledTimes(2));
-  expect(updates).toHaveBeenLastCalledWith(agent, 'source:1', 0, expect.any(AbortSignal), 'sub-2');
+  expect(updates).toHaveBeenLastCalledWith(agent, 'source:1', 0, expect.any(AbortSignal), 'sub-2', false);
   nextUpdate.resolve({ subscriptionId: 'sub-2', kind: 'batch', sourceRevision: 'source:1', sequence: 1, entries: [entry('live:new', 'New live reply')], remove: [], state: 'generating', capabilities });
   await screen.findByText('New live reply');
   connection('connected');
@@ -134,7 +134,7 @@ describe.each([
     await screen.findByText('Current recorded history');
     expect(document.querySelector('.conversation-source-status')).not.toBeInTheDocument();
     expect(screen.queryByText('Old provisional text')).not.toBeInTheDocument();
-    expect(updates).toHaveBeenLastCalledWith(next, 'source:1', 0, expect.any(AbortSignal), 'sub-current');
+    expect(updates).toHaveBeenLastCalledWith(next, 'source:1', 0, expect.any(AbortSignal), 'sub-current', false);
 
     oldBatch.reject(new Error('Old target disconnected'));
     await oldBatch.promise.catch(() => {});
@@ -173,7 +173,7 @@ describe.each([
     expect(screen.queryByText('Old provisional text')).not.toBeInTheDocument();
     expect(document.querySelector('.conversation-source-status')).not.toBeInTheDocument();
     expect(updates).toHaveBeenCalledTimes(3);
-    expect(updates).toHaveBeenLastCalledWith(current, 'source:1', 1, expect.any(AbortSignal), 'sub-current');
+    expect(updates).toHaveBeenLastCalledWith(current, 'source:1', 1, expect.any(AbortSignal), 'sub-current', true);
   });
 
   it('aborts superseded history requests and ignores their delayed live snapshots', async () => {

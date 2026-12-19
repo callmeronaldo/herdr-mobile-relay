@@ -161,7 +161,7 @@ describe('plaintext connection boundary', () => {
   });
   it('uses encryption, never plaintext application sends, for an authenticated remote relay', () => {
     const value = connect('wss://remote.example', true);
-    expect(value.socket).toHaveBeenCalledWith('wss://remote.example', 'herdr-e2ee-v2');
+    expect(value.socket).toHaveBeenCalledWith('wss://remote.example', ['herdr-e2ee-v2-binary', 'herdr-e2ee-v2']);
     expect(value.transport.send({ type: 'submit_prompt', text: 'never plaintext' })).toBe(false);
     expect(value.sockets[0].sent).toEqual([]);
     value.transport.close();

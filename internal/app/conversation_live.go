@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0cv/herdr-mobile-relay/internal/agentkind"
 	"github.com/0cv/herdr-mobile-relay/internal/conversation"
 	"github.com/0cv/herdr-mobile-relay/internal/coordinator"
 	"github.com/0cv/herdr-mobile-relay/internal/pibridge"
@@ -35,11 +36,37 @@ type conversationBatch struct {
 	Remove         []string                         `json:"remove"`
 	State          string                           `json:"state"`
 	Capabilities   *conversation.SourceCapabilities `json:"capabilities"`
+	TextPatches    []conversationTextPatch          `json:"text_patches,omitempty"`
 	recordedEdits  map[string]bool
 }
 
 func (batch conversationBatch) withEditDiffs(agent string) conversationBatch {
 	conversation.AddEditDiffs(agent, batch, conversationFeedBytes, &batch.Entries)
+	return batch
+}
+
+// Only pure provisional assistant text can use suffix patches. Full journal
+// entries, committed messages, tool results and changed metadata are untouched.
+func (batch conversationBatch) withTextPatches(previous conversationBatch) conversationBatch {
+	if batch.Kind != "batch" || previous.Kind != "batch" || batch.SourceRevision != previous.SourceRevision || batch.Sequence != previous.Sequence+1 || batch.Capabilities == nil || batch.Capabilities.Source != "pi_events" {
+		return batch
+	}
+	old := make(map[string]conversation.Entry, len(previous.Entries))
+	for _, entry := range previous.Entries {
+		old[entry.ID] = entry
+	}
+	entries := make([]conversation.Entry, 0, len(batch.Entries))
+	for _, entry := range batch.Entries {
+		base, ok := old[entry.ID]
+		if ok && entry.Role == "assistant" && base.Role == entry.Role && len(entry.Tools) == 0 && len(base.Tools) == 0 && entry.Kind == base.Kind && entry.Timestamp == base.Timestamp && entry.Truncated == base.Truncated {
+			if patch, ok := appendConversationText(entry.ID, base.Text, entry.Text); ok {
+				batch.TextPatches = append(batch.TextPatches, patch)
+				continue
+			}
+		}
+		entries = append(entries, entry)
+	}
+	batch.Entries = entries
 	return batch
 }
 
@@ -503,15 +530,29 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 		reply.fail("Conversation subscription changed")
 		return
 	}
-	if feed.waiting[client.ID()] != nil {
-		feed.mu.Unlock()
-		reply.fail("Conversation request already pending")
-		return
+	if pending := feed.waiting[client.ID()]; pending != nil {
+		if !inbound.Stream {
+			feed.mu.Unlock()
+			reply.fail("Conversation request already pending")
+			return
+		}
+		close(pending)
 	}
 	cancelled := make(chan struct{})
 	feed.waiting[client.ID()] = cancelled
 	feed.clients[client.ID()] = time.Now()
 	feed.mu.Unlock()
+	if inbound.Stream {
+		// Like pane watches, streams are owned by their client subscription,
+		// not by the bounded command-handler pool.
+		go s.runConversationUpdates(client, inbound, feed, cancelled, reply)
+		return
+	}
+	s.runConversationUpdates(client, inbound, feed, cancelled, reply)
+}
+
+func (s *Server) runConversationUpdates(client *transport.ClientConn, inbound protocol.Inbound, feed *conversationFeed, cancelled chan struct{}, reply commandReply) {
+	action := "get_conversation_updates"
 	defer func() {
 		feed.mu.Lock()
 		if feed.waiting[client.ID()] == cancelled {
@@ -521,14 +562,31 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 	}()
 	timeout := time.NewTimer(10 * time.Second)
 	defer timeout.Stop()
+	after, textDelta := inbound.After, inbound.TextDelta && !inbound.Stream
 	for {
+		select {
+		case <-client.Context().Done():
+			return
+		case <-cancelled:
+			return
+		default:
+		}
 		feed.mu.Lock()
+		if feed.waiting[client.ID()] != cancelled {
+			feed.mu.Unlock()
+			return
+		}
+		feed.clients[client.ID()] = time.Now()
 		batch := conversationBatch{Kind: "heartbeat", SourceRevision: feed.revision, Sequence: feed.sequence, Entries: []conversation.Entry{}, Remove: []string{}, Capabilities: feed.capabilities}
-		if inbound.SourceRevision != feed.revision || len(feed.batches) > 0 && inbound.After+1 < feed.batches[0].Sequence {
+		var previous conversationBatch
+		if inbound.SourceRevision != feed.revision || after > feed.sequence || len(feed.batches) > 0 && after+1 < feed.batches[0].Sequence {
 			batch.Kind = "reset"
 		} else {
 			for _, item := range feed.batches {
-				if item.Sequence > inbound.After {
+				if item.Sequence == after {
+					previous = item
+				}
+				if item.Sequence > after {
 					batch = item
 					break
 				}
@@ -559,21 +617,45 @@ func (s *Server) handleConversationUpdates(client *transport.ClientConn, inbound
 		if ready {
 			feed.mu.Lock()
 			currentSubscription := feed.subscriptions[client.ID()]
-			if currentSubscription == inbound.SubscriptionID {
+			currentRequest := feed.waiting[client.ID()] == cancelled
+			if currentSubscription == inbound.SubscriptionID && currentRequest {
 				batch = feed.databaseBatchLocked(client.ID(), batch)
 			}
 			feed.mu.Unlock()
-			if currentSubscription != inbound.SubscriptionID {
+			if currentSubscription != inbound.SubscriptionID || !currentRequest {
 				return
 			}
 			batch.SubscriptionID = inbound.SubscriptionID
 			batch = batch.withEditDiffs(feed.agent.Agent)
+			if textDelta {
+				batch = batch.withTextPatches(previous)
+			}
 			if !s.conversationCurrent(feed) || s.authorizeDeviceAction(client, protocol.ActionMetadata{Operation: action, Class: protocol.ActionReadOnly}, "") != nil {
 				reply.fail("Conversation source disconnected")
 				return
 			}
-			reply.complete(batch)
-			return
+			if inbound.ToolSummaries && agentkind.Of(feed.agent.Agent) == agentkind.Pi {
+				batch.Entries = s.conversationToolDetails.Summarize(conversationScope(feed.agent), batch.Entries)
+			}
+			if !inbound.Stream {
+				reply.complete(batch)
+				return
+			}
+			if !s.hub.SendStream(client, coordinator.CommandResultMessage(&coordinator.CommandResult{
+				RequestID: inbound.RequestID, Action: action, PaneID: inbound.PaneID,
+				OK: true, Phase: "streaming", Data: batch,
+			}), cancelled) {
+				return
+			}
+			if batch.Kind == "reset" {
+				return
+			}
+			if batch.Kind == "batch" {
+				after = batch.Sequence
+				textDelta = true
+			}
+			timeout.Stop()
+			timeout.Reset(10 * time.Second)
 		}
 	}
 }

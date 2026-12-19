@@ -114,7 +114,10 @@ func engines() []engine {
 	}
 	return append(candidates,
 		engine{binary: "espeak-ng", voice: espeakVoice, argv: espeakArgv},
-		engine{binary: "espeak", voice: espeakVoice, argv: espeakArgv},
+		engine{binary: "espeak", voice: func(language string) (string, bool) {
+			// The original eSpeak names its Mandarin voice zh, not cmn.
+			return language, offers(language)
+		}, argv: espeakArgv},
 		engine{
 			binary:  "flite",
 			voice:   func(language string) (string, bool) { return "", language == "en" },

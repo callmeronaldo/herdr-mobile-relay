@@ -328,6 +328,8 @@ export interface ConversationTool {
   error?: boolean;
   truncated?: boolean;
   diff?: ConversationEditDiff;
+  detailRef?: string;
+  summary?: string;
 }
 
 export interface ConversationEntry {
@@ -399,6 +401,12 @@ export interface ConversationCapabilities {
   active_branch: boolean;
 }
 
+export interface ConversationTextPatch {
+  id: string;
+  baseBytes: number;
+  append: string;
+}
+
 export interface ConversationBatch {
   subscriptionId: string;
   kind: 'batch' | 'reset' | 'heartbeat';
@@ -406,6 +414,7 @@ export interface ConversationBatch {
   sequence: number;
   entries: ConversationEntry[];
   remove: string[];
+  textPatches?: ConversationTextPatch[];
   state: string;
   capabilities?: ConversationCapabilities;
 }
