@@ -442,9 +442,6 @@
     relayStore.readPane(agent, true);
     const stopWakeLock = mountTerminalWakeLock();
     const measurePane = () => lease.request(false);
-    const realtimeDeltaEnabled = () => Boolean(
-      $connections.get(agent.relay_id)?.capabilities.includes('pane_realtime_delta'),
-    );
     let lastRefreshAt = Date.now();
     const visibilityChanged = () => {
       if (!paneActive.current) {
@@ -466,7 +463,7 @@
     document.addEventListener('visibilitychange', visibilityChanged);
     const refresh = setInterval(() => {
       if (!paneActive.current) return;
-      const refreshInterval = realtimeDeltaEnabled() ? PANE_REALTIME_RESYNC_MS : 3_000;
+      const refreshInterval = relayStore.paneWatchStarted(agent) ? PANE_REALTIME_RESYNC_MS : 3_000;
       if (Date.now() - lastRefreshAt < refreshInterval) return;
       lastRefreshAt = Date.now();
       relayStore.readPane(agent);

@@ -33,7 +33,7 @@ export class PaneStreams {
   readonly frames = writable<Map<string, TerminalFrame>>(new Map());
 
   private framesValue = new Map<string, TerminalFrame>();
-  private pendingPaneReads = new Map<string, { requestId: string; requestedAt: number; startedAt: number; lines: number }>();
+  private pendingPaneReads = new Map<string, { relayId: string; requestId: string; requestedAt: number; startedAt: number; lines: number }>();
   private paneContentFingerprints = new Map<string, { lines: number; fingerprint: string }>();
   private watchedPaneLines = new Map<string, number>();
   private observations = new WeakMap<TerminalFrame, PaneConnection>();
@@ -63,14 +63,12 @@ export class PaneStreams {
   }
 
   forgetRelay(relayId: string): void {
-    this.pendingPaneReads.clear();
+    for (const [key, read] of this.pendingPaneReads) {
+      if (read.relayId === relayId) this.pendingPaneReads.delete(key);
+    }
     for (const paneId of this.paneWatchesStarted) {
       if (paneId.startsWith(`${relayId}::`)) this.paneWatchesStarted.delete(paneId);
     }
-  }
-
-  clearPendingReads(): void {
-    this.pendingPaneReads.clear();
   }
 
   rereadWatched(relayId: string): void {
@@ -172,7 +170,7 @@ export class PaneStreams {
     const readStartedAt = completedRead?.startedAt;
     const lines = completedRead?.lines ?? this.watchedPaneLines.get(paneId) ?? this.paneBudget(relayId).lines;
     const connection = this.owner.connection(relayId);
-    if (typeof message.content_fingerprint === 'string' && message.content_fingerprint) {
+    if (!message.error && typeof message.content_fingerprint === 'string' && message.content_fingerprint) {
       this.paneContentFingerprints.set(paneId, { lines, fingerprint: message.content_fingerprint });
     } else {
       this.paneContentFingerprints.delete(paneId);
@@ -198,6 +196,7 @@ export class PaneStreams {
     if (connection && typeof nextFrame.noEcho === 'boolean' && Number.isFinite(readStartedAt)) this.observations.set(nextFrame, connection);
     this.framesValue.set(paneId, nextFrame);
     this.frames.set(new Map(this.framesValue));
+    if (message.error) return;
     this.owner.applyInteraction(paneId, message);
     const watched = this.watchedPanes.get(paneId);
     const contentFingerprint = typeof message.content_fingerprint === 'string'
@@ -209,15 +208,14 @@ export class PaneStreams {
     this.startPaneWatch(paneId);
   }
 
-  readPane(agent: Agent, force = false, lines?: number): void {
+  readPane(agent: Agent, force = false, lines?: number, retryMs = PANE_READ_RETRY_MS): void {
     const identity = agentTargetPayload(agent);
     if (!identity) return;
     const readKey = targetStoreKey(identity.target);
     if (!readKey) return;
     const pending = this.pendingPaneReads.get(readKey);
     const requestedLines = lines ?? this.paneBudget(agent.relay_id).lines;
-    if (!force && pending?.lines === requestedLines && Date.now() - pending.requestedAt < PANE_READ_RETRY_MS) return;
-    this.paneWatchesStarted.delete(agent.pane_id);
+    if (!force && pending?.lines === requestedLines && Date.now() - pending.requestedAt < retryMs) return;
     const requestId = commandRequestId();
     const startedAt = performance.now();
     const sent = this.owner.sendRaw(agent.relay_id, {
@@ -229,7 +227,9 @@ export class PaneStreams {
       content_fingerprint: force ? '' : this.fingerprintFor(agent.pane_id, requestedLines),
       ...identity,
     });
-    if (sent) this.pendingPaneReads.set(readKey, { requestId, startedAt, requestedAt: Date.now(), lines: requestedLines });
+    if (!sent) return;
+    this.paneWatchesStarted.delete(agent.pane_id);
+    this.pendingPaneReads.set(readKey, { relayId: agent.relay_id, requestId, startedAt, requestedAt: Date.now(), lines: requestedLines });
   }
 
   watchPane(agent: Agent, lines?: number): boolean {
@@ -238,7 +238,11 @@ export class PaneStreams {
     if (lines === undefined) this.watchedPaneLines.delete(agent.pane_id);
     else this.watchedPaneLines.set(agent.pane_id, lines);
     this.startPaneWatch(agent.pane_id);
-    return Boolean(this.owner.connection(agent.relay_id)?.capabilities.includes('pane_realtime_delta'));
+    return this.paneWatchStarted(agent);
+  }
+
+  paneWatchStarted(agent: Agent): boolean {
+    return this.paneWatchesStarted.has(agent.pane_id);
   }
 
   unwatchPane(agent: Agent): void {
