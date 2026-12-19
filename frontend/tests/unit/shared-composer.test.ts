@@ -214,7 +214,7 @@ describe('shared composer safety', () => {
     expect(relayStore.readPane).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(relayStore.readPane).toHaveBeenCalledTimes(2);
-    expect(relayStore.readPane).toHaveBeenLastCalledWith(agent, false, 30);
+    expect(relayStore.readPane).toHaveBeenLastCalledWith(agent, false, 30, 8_000);
     view.unmount();
     await vi.advanceTimersByTimeAsync(4_000);
     expect(relayStore.readPane).toHaveBeenCalledTimes(2);

@@ -1962,7 +1962,7 @@ describe('relay command store', () => {
 
     relayStore.readPane(agent, true, 30);
     const read = socket.messages().findLast(message => message.type === 'read_pane')!;
-    expect(relayStore.watchPane(agent, 30)).toBe(true);
+    expect(relayStore.watchPane(agent, 30)).toBe(false);
     expect(socket.messages().some(message => message.type === 'watch_pane')).toBe(false);
 
     socket.message({

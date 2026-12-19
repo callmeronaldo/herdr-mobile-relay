@@ -1404,7 +1404,6 @@ class RelayStore {
     for (const paneId of this.blockedSnapshotMisses.keys()) {
       if (paneId.startsWith(`${relayId}::`)) this.blockedSnapshotMisses.delete(paneId);
     }
-    this.panes.clearPendingReads();
     this.publishAgents('relay removal');
   }
 
@@ -2208,12 +2207,16 @@ class RelayStore {
     void this.sendToAgent(agent, { type: 'unwatch_conversation', subscription_id: subscriptionId }, 3000).catch(() => {});
   }
 
-  readPane(agent: Agent, force = false, lines?: number): void {
-    this.panes.readPane(agent, force, lines);
+  readPane(agent: Agent, force = false, lines?: number, retryMs?: number): void {
+    this.panes.readPane(agent, force, lines, retryMs);
   }
 
   watchPane(agent: Agent, lines?: number): boolean {
     return this.panes.watchPane(agent, lines);
+  }
+
+  paneWatchStarted(agent: Agent): boolean {
+    return this.panes.paneWatchStarted(agent);
   }
 
   unwatchPane(agent: Agent): void {
