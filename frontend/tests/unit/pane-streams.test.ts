@@ -113,6 +113,32 @@ it('retries a dropped first read without superseding an ordinary slow response',
   }
 });
 
+it('refreshes input state with a fingerprint and accepts a new no-echo classification', () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+  const dispose = pollPane(agent, { lines: 30, forceRepeats: false, keepInputFresh: true });
+  try {
+    const first = lastRead(socket);
+    socket.message({ type: 'pane_content', request_id: first.request_id, pane_id: agent.raw_pane_id,
+      target: first.target, content: 'screen', content_fingerprint: 'fp-1', no_echo: false });
+    expect(frames(socket, 'watch_pane')).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    expect(frames(socket, 'read_pane')).toHaveLength(1);
+    vi.advanceTimersByTime(500);
+    const refresh = lastRead(socket);
+    expect(refresh).toMatchObject({ lines: 30, content_fingerprint: 'fp-1' });
+    expect(refresh.request_id).not.toBe(first.request_id);
+    socket.message({ type: 'pane_unchanged', request_id: refresh.request_id, pane_id: agent.raw_pane_id,
+      target: refresh.target, content_fingerprint: 'fp-1', no_echo: true, no_echo_prompt: 'Password:' });
+    expect(get(relayStore.terminalFrames).get(agent.pane_id)).toMatchObject({
+      content: 'screen', noEcho: true, noEchoPrompt: 'Password:',
+    });
+    expect(frames(socket, 'watch_pane')).toHaveLength(2);
+  } finally {
+    dispose();
+    vi.useRealTimers();
+  }
+});
+
 describe('pane_unchanged', () => {
   it('completes the outstanding read and starts a watch with the received fingerprint', () => {
     relayStore.watchPane(agent);
