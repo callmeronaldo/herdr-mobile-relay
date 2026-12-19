@@ -220,6 +220,46 @@ describe('shared composer safety', () => {
     expect(relayStore.readPane).toHaveBeenCalledTimes(2);
   });
 
+  it('refreshes an idle chat before input state expires and restores its draft on return', async () => {
+    vi.useFakeTimers();
+    let now = 100_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.spyOn(relayStore, 'paneWatchStarted').mockReturnValue(true);
+    const read = vi.mocked(relayStore.readPane);
+    const target = targetRefForAgent(agent)!;
+    const freshFrame = () => ({ ...frame, target, inputTarget: target, noEcho: false, receivedAt: now });
+    const view = render(ConversationHistory, { agent });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      for (let refresh = 1; refresh <= 3; refresh++) {
+        const snapshot = freshFrame();
+        relayStore.terminalFrames.set(new Map([[agent.pane_id, snapshot]]));
+        await view.rerender({ frame: snapshot });
+
+        now += 1_000;
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(read).toHaveBeenCalledTimes(refresh);
+        now += 500;
+        await vi.advanceTimersByTimeAsync(500);
+        expect(read).toHaveBeenCalledTimes(refresh + 1);
+        expect(read).toHaveBeenLastCalledWith(agent, false, 30, 8_000);
+      }
+      await view.rerender({ frame: freshFrame() });
+      await fireEvent.input(screen.getByLabelText('Prompt'), { target: { value: 'Draft after the idle window' } });
+      view.unmount();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(read).toHaveBeenCalledTimes(4);
+
+      const reopened = render(ConversationHistory, { agent });
+      await vi.advanceTimersByTimeAsync(0);
+      await reopened.rerender({ frame: freshFrame() });
+      expect(screen.getByLabelText('Prompt')).toHaveValue('Draft after the idle window');
+      reopened.unmount();
+    } finally {
+      relayStore.terminalFrames.set(new Map());
+    }
+  });
+
   it.each(['unknown', 'stale', 'disconnected', 'replacement'] as const)('never persists Conversation text with %s pane state, even after recovery', async (state) => {
     vi.useFakeTimers();
     savePromptDraft(agent, 'safe draft');

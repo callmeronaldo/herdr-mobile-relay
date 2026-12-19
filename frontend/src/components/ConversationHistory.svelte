@@ -51,12 +51,14 @@
   const fileLinks = $derived(fileLinkContext(agent, $connections.get(agent.relay_id)));
   const paneConnectionStatus = $derived($connections.get(agent.relay_id)?.status);
   const paneStateIdentity = $derived(JSON.stringify(targetRefForAgent(agent)));
+  const paneKeepsInputFresh = $derived(!readOnly);
   $effect(() => {
     const identity = paneStateIdentity;
     const status = paneConnectionStatus;
     if (!controllerReady || !paneActive.current || status !== 'connected') return;
     void identity;
-    return untrack(() => pollPane(agent, { lines: 30, forceRepeats: false }));
+    const keepInputFresh = paneKeepsInputFresh;
+    return untrack(() => pollPane(agent, { lines: 30, forceRepeats: false, keepInputFresh }));
   });
 
   const messageStates = new ConversationMessageStateStore();
