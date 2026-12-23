@@ -65,27 +65,34 @@ export function createPromptIngress({ pi, identity, sessionFile, incarnation, cu
   };
 }
 
-export function createEditorIngress({ identity, sessionFile, incarnation, currentSession, ui, tui, editor, blocked, now = Date.now, limit = 4096 }) {
+export function createEditorIngress({ identity, sessionFile, incarnation, currentSession, ui, tui, blocked, now = Date.now, limit = 4096 }) {
   const leases = new Map();
   const requests = new Map();
-  const factory = ui.getEditorComponent();
   const validText = value => typeof value === 'string' && Buffer.from(value).toString('utf8') === value
     && Array.from(value).length <= 100_000 && !/[\x00-\x08\x0b-\x1f\x7f]/.test(value);
   const revision = value => createHash('sha256').update(incarnation).update('\0').update(value).digest('hex');
-  const ready = request => {
+  // Extensions may install a custom editor during session_start or later, so
+  // resolve the focused editor for every request instead of pinning one.
+  const currentEditor = () => {
+    const editor = tui?.getFocusedComponent?.();
+    return editor && typeof editor.getText === 'function' && typeof editor.setText === 'function'
+      && typeof editor.handleInput === 'function' && typeof editor.onSubmit === 'function'
+      && (editor.getExpandedText?.() ?? editor.getText()) === ui.getEditorText()
+      ? editor : undefined;
+  };
+  const ready = (request, editor = currentEditor()) => {
     const session = currentSession();
-    return session?.id === identity.session && session.file === sessionFile
+    return Boolean(editor) && tui?.getFocusedComponent?.() === editor
+      && session?.id === identity.session && session.file === sessionFile
       && request.instance === identity.instance && request.pane === identity.pane && request.pid === identity.pid
       && (request.session === identity.session || (sessionFile && request.session === sessionFile))
-      && !blocked() && ui.getEditorComponent() === factory && tui.getFocusedComponent() === editor
-      && editor && typeof editor.getText === 'function' && typeof editor.setText === 'function'
-      && typeof editor.handleInput === 'function' && typeof editor.onSubmit === 'function'
-      && (editor.getExpandedText?.() ?? editor.getText()) === ui.getEditorText();
+      && !blocked();
   };
   return request => {
     const base = { ...identity, session: request.session, incarnation, challenge: request.challenge };
     const refuse = () => ({ ...base, status: 'not_started' });
-    if (!ready(request) || !/^[a-f0-9]{32}$/.test(request.challenge)
+    const editor = currentEditor();
+    if (!ready(request, editor) || !/^[a-f0-9]{32}$/.test(request.challenge)
       || typeof request.connection !== 'string' || !request.connection || request.connection.length > 160
       || typeof request.target_key !== 'string' || !request.target_key || request.target_key.length > 4096) return refuse();
     const key = JSON.stringify([request.connection, request.target_key, request.session]);
@@ -127,7 +134,7 @@ export function createEditorIngress({ identity, sessionFile, incarnation, curren
     editor.onSubmit = onSubmit;
     try {
       ui.setEditorText(request.text);
-      if (ready(request) && ui.getEditorText() === request.text) editor.handleInput('\r');
+      if (ready(request, editor) && ui.getEditorText() === request.text) editor.handleInput('\r');
       const cleared = submitted && ui.getEditorText() === '';
       if (completion) return completion.then(ok => {
         if (ok && cleared) result.status = 'submitted';
@@ -443,16 +450,17 @@ export default function commandBridge(pi) {
       let tui;
       const widget = `herdr-editor-${randomUUID()}`;
       try {
-        // Capture the focused editor without replacing the user's configured editor.
+        // Capture the TUI reference without replacing the user's configured editor.
         ctx.ui.setWidget(widget, current => { tui = current; return { render: () => [], invalidate() {} }; });
       } catch { tui = undefined; }
       finally { try { ctx.ui.setWidget(widget, undefined); } catch {} }
-      const editor = promptOpen ? undefined : tui?.getFocusedComponent?.();
       const currentSession = () => ({ id: ctx.sessionManager.getSessionId(), file: ctx.sessionManager.getSessionFile() });
+      const editor = tui && typeof tui.getFocusedComponent === 'function'
+        && typeof ctx.ui.getEditorText === 'function' && typeof ctx.ui.setEditorText === 'function';
       close = await startBridge({ instance, pane, session, sessionFile, directory,
         catalog: createCatalog(() => pi.getCommands(), () => ready ? provider : undefined),
         prompt: { pi, currentSession },
-        editor: tui && editor && typeof ctx.ui.getEditorComponent === 'function' ? { ui: ctx.ui, tui, editor, blocked: () => promptOpen, currentSession } : undefined,
+        editor: editor ? { ui: ctx.ui, tui, blocked: () => promptOpen, currentSession } : undefined,
       });
       activity = createActivitySource(ctx.sessionManager, { incomplete: !ctx.isIdle() });
       closeActivity = await startActivityServer({ directory, identity: { instance, pane, session, sessionFile, pid: process.pid }, source: activity });

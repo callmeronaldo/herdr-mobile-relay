@@ -25,11 +25,11 @@ function fixture() {
     },
   };
   focus = editor;
-  const ui = { getEditorComponent: () => undefined, getEditorText: () => text, setEditorText(value) { editor.setText(value); } };
+  const ui = { getEditorText: () => text, setEditorText(value) { editor.setText(value); } };
   const identity = { instance: 'a'.repeat(64), pane: 'pane', session: 'session', pid: 42 };
   const incarnation = 'b'.repeat(36);
   const ingress = createEditorIngress({ identity, sessionFile: session.file, incarnation, currentSession: () => session,
-    ui, editor, tui: { getFocusedComponent: () => focus }, blocked: () => blocked, now: () => clock });
+    ui, tui: { getFocusedComponent: () => focus }, blocked: () => blocked, now: () => clock });
   const base = { ...identity, challenge: 'c'.repeat(32), connection: 'connection', target_key: 'target' };
   const snapshot = () => ingress({ ...base, operation: 'editor_snapshot' });
   const request = (state, value = 'desktop mobile') => ({ ...base, operation: 'send_editor', incarnation,
@@ -87,7 +87,7 @@ test('returns async submission failures as unconfirmed over the private socket',
   const identity = { instance: f.base.instance, pane: f.base.pane, session: f.base.session, pid: process.pid };
   const sessionFile = '/synthetic/session.jsonl';
   f.editor.onSubmit = async value => { f.submitted.push(value); throw new Error('synthetic failure'); };
-  const close = await startBridge({ ...identity, sessionFile, directory, editor: { ui: f.ui, editor: f.editor,
+  const close = await startBridge({ ...identity, sessionFile, directory, editor: { ui: f.ui,
     tui: { getFocusedComponent: () => f.editor }, currentSession: () => ({ id: identity.session, file: sessionFile }), blocked: () => false } });
   const exchange = request => new Promise((resolve, reject) => {
     const socket = createConnection(join(directory, `${process.pid}.sock`));
@@ -106,6 +106,28 @@ test('returns async submission failures as unconfirmed over the private socket',
     expect((await exchange(request)).status).toBe('unconfirmed');
     expect(f.submitted).toEqual(['desktop mobile']);
   } finally { await close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('reads and submits an editor installed after the bridge started', () => {
+  const f = fixture();
+  const replacement = {
+    getText: () => f.text(),
+    setText(value) { f.setText(value); },
+    onSubmit(value) { f.submitted.push(value); },
+    handleInput(key) {
+      if (key === '\r') {
+        const value = f.text();
+        f.setText('');
+        this.onSubmit(value);
+      }
+    },
+  };
+  f.setFocus(replacement);
+  const state = f.snapshot();
+  expect(state).toMatchObject({ status: 'available', draft: 'desktop' });
+  expect(f.ingress(f.request(state, 'desktop mobile'))).toMatchObject({ status: 'submitted', sent_at: 1000 });
+  expect(f.submitted).toEqual(['desktop mobile']);
+  expect(f.text()).toBe('');
 });
 
 test('refuses desktop edits, different targets and unsafe input without changing either draft', () => {
