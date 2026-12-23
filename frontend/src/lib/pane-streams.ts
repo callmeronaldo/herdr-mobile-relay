@@ -22,6 +22,11 @@ interface PaneConnection {
   path: string;
 }
 
+interface PaneObservation {
+  connection: PaneConnection;
+  readStartedAt: number;
+}
+
 interface PaneStreamsOwner {
   connection: (relayId: string) => PaneConnection | undefined;
   agents: () => Agent[];
@@ -36,7 +41,7 @@ export class PaneStreams {
   private pendingPaneReads = new Map<string, { relayId: string; requestId: string; requestedAt: number; startedAt: number; lines: number }>();
   private paneContentFingerprints = new Map<string, { lines: number; fingerprint: string }>();
   private watchedPaneLines = new Map<string, number>();
-  private observations = new WeakMap<TerminalFrame, PaneConnection>();
+  private observations = new WeakMap<TerminalFrame, PaneObservation>();
   private watchedPanes = new Map<string, Agent>();
   private paneWatchesStarted = new Set<string>();
 
@@ -47,7 +52,11 @@ export class PaneStreams {
   }
 
   observedConnection(frame: TerminalFrame): PaneConnection | undefined {
-    return this.observations.get(frame);
+    return this.observations.get(frame)?.connection;
+  }
+
+  observedReadStartedAt(frame?: TerminalFrame): number | undefined {
+    return frame ? this.observations.get(frame)?.readStartedAt : undefined;
   }
 
   forgetObservation(frame: TerminalFrame): void {
@@ -108,7 +117,9 @@ export class PaneStreams {
         viewportRows: typeof message.viewport_rows === 'number' ? message.viewport_rows : frame.viewportRows,
         resizeSettling: message.resize_settling === true,
       };
-      if (connection && typeof nextFrame.noEcho === 'boolean') this.observations.set(nextFrame, connection);
+      if (connection && typeof nextFrame.noEcho === 'boolean') {
+        this.observations.set(nextFrame, { connection, readStartedAt: completedRead.startedAt });
+      }
       this.framesValue.set(paneId, nextFrame);
       this.frames.set(new Map(this.framesValue));
     }
@@ -127,6 +138,8 @@ export class PaneStreams {
     const { paneId, matches, inputTarget } = this.paneMessageContext(relayId, message);
     if (!matches) return;
     const frame = this.framesValue.get(paneId);
+    const observation = frame ? this.observations.get(frame) : undefined;
+    const connection = this.owner.connection(relayId);
     const lines = this.watchedPaneLines.get(paneId) ?? this.paneBudget(relayId).lines;
     const baseFingerprint = this.fingerprintFor(paneId, lines);
     const metadataOnly = baseFingerprint === message.base_fingerprint
@@ -142,7 +155,7 @@ export class PaneStreams {
     }
     this.paneContentFingerprints.set(paneId, { lines, fingerprint: message.content_fingerprint });
     const deltaNoEcho = typeof message.no_echo === 'boolean' ? message.no_echo : frame?.noEcho;
-    this.framesValue.set(paneId, {
+    const nextFrame: TerminalFrame = {
       paneId,
       content: nextContent,
       receivedAt: performance.now(),
@@ -157,7 +170,13 @@ export class PaneStreams {
         ? typeof message.no_echo_prompt === 'string' ? message.no_echo_prompt : frame?.noEchoPrompt
         : undefined,
       resizeSettling: message.resize_settling === true,
-    });
+    };
+    // A delta extends an already-fresh correlated read; it cannot establish one itself.
+    if (observation && connection && observation.connection === connection
+      && frame?.noEcho === false && nextFrame.noEcho === false) {
+      this.observations.set(nextFrame, { connection, readStartedAt: observation.readStartedAt });
+    }
+    this.framesValue.set(paneId, nextFrame);
     this.frames.set(new Map(this.framesValue));
     this.owner.applyInteraction(paneId, message);
     if (watched) this.acknowledgePaneFrame(watched, message.content_fingerprint);
@@ -193,7 +212,9 @@ export class PaneStreams {
       if (typeof message.no_echo_prompt === 'string') nextFrame.noEchoPrompt = message.no_echo_prompt;
     }
     if (message.resize_settling === true) nextFrame.resizeSettling = true;
-    if (connection && typeof nextFrame.noEcho === 'boolean' && Number.isFinite(readStartedAt)) this.observations.set(nextFrame, connection);
+    if (connection && typeof nextFrame.noEcho === 'boolean' && typeof readStartedAt === 'number' && Number.isFinite(readStartedAt)) {
+      this.observations.set(nextFrame, { connection, readStartedAt });
+    }
     this.framesValue.set(paneId, nextFrame);
     this.frames.set(new Map(this.framesValue));
     if (message.error) return;

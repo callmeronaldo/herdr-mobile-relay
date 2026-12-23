@@ -41,7 +41,7 @@ class EditorSocket extends MockWebSocket {
     }
     if (command.type === 'read_pane') queueMicrotask(() => {
       now++;
-      this.message({ type: 'pane_content', pane_id: 'pane', request_id: command.request_id, target: command.target, content: 'Pi editor', no_echo: false });
+      this.message({ type: 'pane_content', pane_id: 'pane', request_id: command.request_id, target: command.target, content: 'Pi editor', content_fingerprint: 'editor-frame', no_echo: false });
     });
     if (command.type === 'send_pi_editor') {
       const respond = () => {
@@ -94,6 +94,21 @@ beforeEach(() => {
   socket.message({ type: 'agents', agents: [{ ...agent, pane_id: 'pane' }] });
 });
 afterEach(() => { cleanup(); relayStore.destroy(); relayStore.setHidden(false); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('keeps the editor ready across live pane deltas after a fresh read', async () => {
+  const view = await mount();
+  relayStore.watchPane(agent, 30);
+  const read = commands('read_pane').at(-1)!;
+  now += 100;
+  socket.message({ type: 'pane_delta', pane_id: 'pane', target: read.target, format: 'ansi', base_fingerprint: 'editor-frame', content_fingerprint: 'editor-frame-2', no_echo: false, segments: [{ text: 'Pi editor' }] });
+  await frame(view);
+  expect(get(relayStore.terminalFrames).get(agent.pane_id)?.readStartedAt).toBeUndefined();
+  expect(screen.getByRole('button', { name: 'Send prompt' })).toBeEnabled();
+  await fireEvent.input(input(), { target: { value: '123456abc' } });
+  await submit();
+  expect(commands('send_pi_editor')).toHaveLength(1);
+  expect(commands('send_pi_editor')[0]).toMatchObject({ text: '123456abc' });
+});
 
 it('loads the computer draft and submits exactly the edited text once', async () => {
   await mount();

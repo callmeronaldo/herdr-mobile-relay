@@ -1778,6 +1778,7 @@ class RelayStore {
     const now = performance.now();
     const age = now - (frame?.receivedAt ?? NaN);
     const snapshotAge = now - (snapshot?.observedAt ?? NaN);
+    const readStartedAt = this.panes.observedReadStartedAt(frame);
     return Boolean(snapshot && piEditorTarget(agent) && targetRefMatchesAgent(snapshot.target, agent)
       && snapshotAge >= 0 && snapshotAge < 10_000 && snapshot.connection === connection
       && connection?.status === 'connected' && snapshot.transport === connection.transport
@@ -1785,7 +1786,7 @@ class RelayStore {
       && !this.hidden && document.visibilityState !== 'hidden' && frame && frame.noEcho === false
       && frame === this.panes.currentFrame(agent.pane_id) && this.panes.observedConnection(frame) === connection
       && frame.target && targetRefMatchesAgent(frame.target, agent) && age >= 0 && age < 3_000
-      && Number.isFinite(frame.readStartedAt) && frame.readStartedAt! > snapshot.observedAt);
+      && typeof readStartedAt === 'number' && readStartedAt > snapshot.observedAt);
   }
 
   waitForPiEditorFrame(agent: Agent, snapshot: PiEditorSnapshot): Promise<TerminalFrame> {
@@ -1862,6 +1863,7 @@ class RelayStore {
     const now = performance.now();
     const age = now - (frame?.receivedAt ?? NaN);
     const capabilityAge = now - (capability?.observedAt ?? NaN);
+    const readStartedAt = this.panes.observedReadStartedAt(frame);
     return Boolean(capability && piPromptTarget(agent) && targetRefMatchesAgent(capability.target, agent)
       && capabilityAge >= 0 && capabilityAge < 10_000 && capability.connection === connection
       && connection?.status === 'connected' && capability.transport === connection.transport
@@ -1869,7 +1871,7 @@ class RelayStore {
       && !this.hidden && document.visibilityState !== 'hidden' && frame && frame.noEcho === false
       && frame === this.panes.currentFrame(agent.pane_id) && this.panes.observedConnection(frame) === connection
       && frame.target && targetRefMatchesAgent(frame.target, agent) && age >= 0 && age < 3_000
-      && Number.isFinite(frame.readStartedAt) && frame.readStartedAt! > capability.observedAt);
+      && typeof readStartedAt === 'number' && readStartedAt > capability.observedAt);
   }
 
   async sendPiPrompt(agent: Agent, text: string, capability: PiPromptCapability, frame: TerminalFrame): Promise<CommandResult> {
