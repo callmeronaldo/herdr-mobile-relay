@@ -25,7 +25,13 @@ func (s *Server) enrichPiSessions(ctx context.Context, agents []*coordinator.Age
 	s.piSessionsMu.Unlock()
 	current := make(map[string]piSessionIdentity)
 	for _, a := range agents {
-		if a == nil || !slashcmd.IsPi("", a.Agent) || a.Session != "" {
+		if a == nil || !slashcmd.IsPi("", a.Agent) {
+			continue
+		}
+		// Rex's resume record is authoritative for its Pi panes. A core
+		// terminal label can outlive the Pi session it named, so the bridge
+		// identity supersedes it when the bridge still answers.
+		if s.cfg.Backend == "rex" && a.Session != "" {
 			continue
 		}
 		func() {
@@ -35,11 +41,9 @@ func (s *Server) enrichPiSessions(ctx context.Context, agents []*coordinator.Age
 			var err error
 			defer func() {
 				if err != nil && s.cfg.Backend == "hc" && a.TerminalID != "" {
-					if cached := cachedSessions[a.TerminalID]; pid == 0 || cached.pid == pid {
+					if cached, ok := cachedSessions[a.TerminalID]; ok && cached.session != "" && (pid == 0 || cached.pid == pid) {
 						a.Session = cached.session
-						if cached.session != "" {
-							current[a.TerminalID] = cached
-						}
+						current[a.TerminalID] = cached
 					}
 				}
 			}()

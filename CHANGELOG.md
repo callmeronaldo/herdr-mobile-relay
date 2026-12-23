@@ -26,6 +26,7 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On herdr-core, keep Pi Conversation matched to the current Pi session when a stale terminal session label remains after a Pi session change, instead of falling back to Terminal.
 - Show the computer's Pi draft on the phone and submit only the reviewed text, preventing unseen desktop input from being sent with a phone reply.
 - Refresh recent recorded Pi messages and cached Kimi conversations after same-size edits even when file timestamps do not change.
 - Reject changed single-file history snapshots when older messages are edited, while keeping ordinary appends readable.

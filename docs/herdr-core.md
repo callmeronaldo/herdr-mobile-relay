@@ -73,7 +73,7 @@ installed release.
 
 | Agent | How its session is found | What the user does |
 | --- | --- | --- |
-| Pi | Pi bridge. | Enable **Pi Integration** in Settings, then reload Pi. |
+| Pi | Pi bridge; a terminal label is used only when the bridge does not answer. | Enable **Pi Integration** in Settings, then reload Pi. |
 | Claude Code | `SessionStart` hook in `~/.claude/settings.json`. | Restart Claude Code. |
 | Codex | `SessionStart` hook in `~/.codex/hooks.json`, after the first prompt of each start or resume. | Enable `[features] hooks = true` (also enabled by Herdr) and trust the hook in `/hooks`. Phone-started Codex needs nothing extra: the core relay adds `--no-daemon`. For desktop starts, use `codex --no-daemon`. |
 | Cursor | Flat `sessionStart` hook in `~/.cursor/hooks.json`. | Restart cursor-agent. Appears only once Herdr recognises it; it sends no OSC 7501 status. |
