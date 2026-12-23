@@ -58,20 +58,21 @@ func TestEnrichPiSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
-		conn, err := bridge.Accept()
-		if err != nil {
-			return
+		for {
+			conn, err := bridge.Accept()
+			if err != nil {
+				return
+			}
+			var request struct {
+				pibridge.Identity
+				Challenge string
+			}
+			if json.NewDecoder(conn).Decode(&request) == nil {
+				request.Session = "session"
+				_ = json.NewEncoder(conn).Encode(request)
+			}
+			conn.Close()
 		}
-		defer conn.Close()
-		var request struct {
-			pibridge.Identity
-			Challenge string
-		}
-		if json.NewDecoder(conn).Decode(&request) != nil {
-			return
-		}
-		request.Session = "session"
-		_ = json.NewEncoder(conn).Encode(request)
 	}()
 	processes := &fixtureProcesses{pid: os.Getpid()}
 	s := &Server{cfg: &config.Config{Backend: "hc", SocketPath: socket}, herdrC: &discoveryBackend{fixtureProcesses: processes}, sessions: session.NewResolverWithReader(t.TempDir(), nil)}
@@ -85,6 +86,12 @@ func TestEnrichPiSessions(t *testing.T) {
 		}
 	}
 	check("terminal", "session")
+	labeled := &coordinator.AgentState{PaneID: "pane", TerminalID: "terminal", Agent: "pi", Session: "stale-label"}
+	s.enrichPiSessions(t.Context(), []*coordinator.AgentState{labeled})
+	s.resolveAgentSessionName(labeled)
+	if labeled.SessionID != "session" || labeled.AgentSessionID != "session" || !labeled.ConversationHistoryAvailable {
+		t.Fatalf("stale label overrode bridge session: %+v", labeled)
+	}
 	_ = bridge.Close()
 	processes.err = context.DeadlineExceeded
 	check("terminal", "session")
@@ -101,6 +108,12 @@ func TestEnrichPiSessions(t *testing.T) {
 	check("other", "")
 	if len(s.piSessions) != 0 {
 		t.Fatal("stale cache retained")
+	}
+	unreported := &coordinator.AgentState{PaneID: "pane", TerminalID: "unreported", Agent: "pi", Session: "label-session"}
+	s.enrichPiSessions(t.Context(), []*coordinator.AgentState{unreported})
+	s.resolveAgentSessionName(unreported)
+	if unreported.SessionID != "label-session" || !unreported.ConversationHistoryAvailable {
+		t.Fatalf("label fallback was lost: %+v", unreported)
 	}
 	s.cfg.Backend = "herdr"
 	calls := processes.calls
