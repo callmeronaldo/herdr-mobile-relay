@@ -343,3 +343,13 @@ it('never dispatches normal Pi input to a hidden terminal prompt', async () => {
   expect(commands('submit_prompt')).toHaveLength(0);
   expect(JSON.stringify(localStorage)).not.toContain('private value');
 });
+
+it('stops editor polling and hides its notice during a hidden terminal prompt', async () => {
+  const view = await mount();
+  const current = get(relayStore.terminalFrames).get(agent.pane_id)!;
+  const probes = commands('get_pi_editor').length;
+  await view.rerender({ frame: { ...current, noEcho: true, noEchoPrompt: 'Password:' } });
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(commands('get_pi_editor')).toHaveLength(probes);
+  expect(screen.queryByText('Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.')).not.toBeInTheDocument();
+});

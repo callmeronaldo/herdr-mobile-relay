@@ -38,7 +38,7 @@ export function validPiEditorText(text: string): boolean {
 }
 
 export function piPromptTarget(agent: Agent): boolean {
-  return agent.agent === 'pi' && agent.status?.trim().toLowerCase() === 'blocked' && agentNeedsInspection(agent) && Boolean(agent.agent_session_id);
+  return agentKind(agent.agent) === 'pi' && agent.status?.trim().toLowerCase() === 'blocked' && agentNeedsInspection(agent) && Boolean(agent.agent_session_id);
 }
 
 export function validPiPromptText(text: string): boolean {

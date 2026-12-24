@@ -12,7 +12,7 @@ import (
 )
 
 func PiPromptEligible(agent *AgentState) bool {
-	return agent != nil && strings.EqualFold(agent.Agent, "pi") && strings.EqualFold(strings.TrimSpace(agent.Status), "blocked") && (agent.AttentionKind == "" || agent.AttentionKind == "unknown") && agent.SessionID != ""
+	return agent != nil && agentkind.Of(agent.Agent) == agentkind.Pi && strings.EqualFold(strings.TrimSpace(agent.Status), "blocked") && (agent.AttentionKind == "" || agent.AttentionKind == "unknown") && agent.SessionID != ""
 }
 
 func PiEditorEligible(agent *AgentState) bool {

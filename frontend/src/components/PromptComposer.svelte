@@ -80,7 +80,7 @@
   let draftPersistenceWarning = $state('');
   let draftPersistenceError = $state(false);
   const slashCatalogIdentity = $derived(inputContextIdentity(agent));
-  const piProbeKey = $derived(paneActive.current && !readOnly && piPromptTarget(agent)
+  const piProbeKey = $derived(paneActive.current && !readOnly && !noEchoActive && piPromptTarget(agent)
     && connection?.status === 'connected' && connection.capabilities.includes('pi_prompt_unconfirmed')
     ? slashCatalogIdentity : '');
   $effect(() => {
@@ -100,7 +100,7 @@
     return () => { cancelled = true; clearInterval(timer); };
   });
 
-  const editorProbeKey = $derived(paneActive.current && !readOnly && !sending && !deliveryBlocked && normalPi && piEditorTarget(agent)
+  const editorProbeKey = $derived(paneActive.current && !readOnly && !noEchoActive && !sending && !deliveryBlocked && normalPi && piEditorTarget(agent)
     && draftPersistenceAllowed && connection?.status === 'connected' && connection.capabilities.includes('pi_editor')
     ? slashCatalogIdentity : '');
   $effect(() => {
@@ -870,7 +870,7 @@
         <button type="button" onclick={() => { composer = editorDraft; editorRevision = editorSnapshot!.revision; editorDirty = false; editorConflict = false; }}>Use computer draft</button>
         <button type="button" onclick={() => { editorRevision = editorSnapshot!.revision; editorDirty = composer !== editorDraft; editorConflict = false; }}>Keep phone draft and replace computer draft</button>
       </div>
-    {:else if normalPi && !editorReady && !piDelivery.uncertain && !readOnly}
+    {:else if normalPi && !editorReady && !piDelivery.uncertain && !readOnly && !noEchoActive}
       <p class="hint" role="status">Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.</p>
     {/if}
     {#if !readOnly && piDelivery.uncertain}
@@ -879,7 +879,7 @@
         <button type="button" disabled={readOnly || $securityState.locked} onclick={() => piDelivery.acknowledge()}>I checked — allow another send</button>
       </div>
     {:else if bridgeReady && !piDelivery.pending}<p class="hint">Pi bridge: unconfirmed send, no terminal keys.</p>
-    {:else if dispatchBlocked && !blockExplained && !readOnly && !deliveryBlocked}
+    {:else if dispatchBlocked && !blockExplained && !readOnly && !deliveryBlocked && !noEchoActive}
       <p class="hint" role="status">{piPromptTarget(agent) && !piCapability ? 'For live Pi replies, find Pi Integration in Settings and enable it, then /reload Pi.' : dispatchBlocked}</p>
     {/if}
     {#if uploadStatus}<p class:error={uploadError} class="upload-status" role="status">{uploadStatus}</p>{/if}
