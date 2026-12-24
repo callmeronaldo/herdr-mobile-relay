@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "version": "0.29.2",
-  "assets": 580,
-  "build": "cae6462f1fbd2bb209639f206102be80f77f9e86a4fb785a1918515618faf8c0",
-  "entry": "/builds/0.29.2-580-cae6462f1fbd2bb2/index.html",
+  "assets": 584,
+  "build": "394654739c2b9a4e83a117bd706a8d245028356f9900f1876462dcb3ce95e815",
+  "entry": "/builds/0.29.2-584-394654739c2b9a4e/index.html",
   "files": {
     "entry": {
-      "path": "builds/0.29.2-580-cae6462f1fbd2bb2/index.html",
-      "sha256": "27f0d40f32911e2c75b121bc85fbfd7ec5f107f5db13e7213028be7521faf43b",
-      "integrity": "sha256-J/DUDzKRHix1sSG8hfv9fsXxB/XbE+chMCi+dSH69Ds=",
-      "brotli_sha256": "5e46ebf29abe5a1472d093039f407c770ebabdde9ebab0faeae61ea6ecc6d645",
-      "brotli_integrity": "sha256-Xkbr8pq+WhRy0JMDn0B8dw66vd6eurD66uYepuzG1kU="
+      "path": "builds/0.29.2-584-394654739c2b9a4e/index.html",
+      "sha256": "666ddb520dbd76cfe77705279ed461311825a1836c85a121bad7614b4bfc4c52",
+      "integrity": "sha256-Zm3bUg29ds/ndwUnntRhMRgloYNshaEhutdhS0v8TFI=",
+      "brotli_sha256": "bffc347d68b05dfa6eeafbc8308cb285c8f5d92908a6ec2c38d25ed024d27a62",
+      "brotli_integrity": "sha256-v/w0fWiwXfpu6vvIMIyyhcj12SkIpuwsONJe0CTSemI="
     },
     "javascript": {
-      "path": "assets/app-ce5a031de1259f635c0f8b427cb44d46d970659dcfb40a5bf64bc3b7cee59def.js",
-      "sha256": "ce5a031de1259f635c0f8b427cb44d46d970659dcfb40a5bf64bc3b7cee59def",
-      "integrity": "sha256-zloDHeEln2NcD4tCfLRNRtlwZZ3PtApb9kvDt87lne8=",
-      "brotli_sha256": "40486e4137b2f1dc376e8cd0518de4c6c76eae12c1f744f5b74f3a90f40348b2",
-      "brotli_integrity": "sha256-QEhuQTey8dw3bozQUY3kxsdurhLB90T1t086kPQDSLI="
+      "path": "assets/app-4120a85f97f8016a144543dd956cc998b3fe4819dc69d902e3a7c9965e2cd06f.js",
+      "sha256": "4120a85f97f8016a144543dd956cc998b3fe4819dc69d902e3a7c9965e2cd06f",
+      "integrity": "sha256-QSCoX5f4AWoURUPdlWzJmLP+SBncadkC46fJll4s0G8=",
+      "brotli_sha256": "f46f3f432d59e9e76623195e6778c08a6d8f8f55344227cfb662894c2a5135cc",
+      "brotli_integrity": "sha256-9G8/Qy1Z6edmIxleZ3jAim2Pj1U0QifPtmKJTCpRNcw="
     },
     "stylesheet": {
       "path": "assets/app-b8d60e6f3c4503d64fc8d10f8b723742de4cd383574c46c4db4e4712ac16eccd.css",
