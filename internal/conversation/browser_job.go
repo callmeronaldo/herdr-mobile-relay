@@ -726,15 +726,15 @@ func (b *Browser) validateSnapshotJob(ctx context.Context, job *browseJob, sourc
 	if expectedDigest == "" {
 		return errors.New("conversation snapshot has no source digest")
 	}
+	if chainContextID == "" {
+		return b.validateSingleFileSnapshot(ctx, source, expectedDigest)
+	}
 	currentRevision, err := fileRevisionWithReservation(source.file, info, reserveClaudeChainPhysical(foregroundBudget), b.observeValidationRead)
 	if errors.Is(err, errClaudeChainForegroundBudget) {
 		return errClaudeChainValidationPending
 	}
 	if err != nil || currentRevision != source.revision {
 		return errors.New("conversation source changed")
-	}
-	if chainContextID == "" {
-		return b.validateSingleFileSnapshot(ctx, source, expectedDigest)
 	}
 	if info.Size() == validatedSize && info.ModTime().UnixNano() == validatedModTime &&
 		(validatedChangeToken == "" || fileChangeToken(info) == validatedChangeToken) {
