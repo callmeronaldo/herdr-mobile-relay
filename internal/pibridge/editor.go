@@ -13,6 +13,8 @@ import (
 
 const EditorCapability = "pi_editor"
 
+const editorSubmitTimeout = 5 * time.Second
+
 var (
 	ErrEditorConflict = errors.New("Pi editor changed")
 	editorRevision    = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -48,7 +50,11 @@ func editorExchange(ctx context.Context, directory string, lease PromptLease, re
 			return result, false, errors.New("invalid editor request")
 		}
 	}
-	challenge, encoded, err := roundTrip(ctx, directory, lease.PID, MaxBytes, func(challenge string) (any, error) {
+	timeout := bridgeRoundTripTimeout
+	if requestID != "" {
+		timeout = editorSubmitTimeout
+	}
+	challenge, encoded, err := roundTripWithTimeout(ctx, directory, lease.PID, MaxBytes, timeout, func(challenge string) (any, error) {
 		request := map[string]any{"instance": lease.Instance, "pane": lease.Pane, "session": lease.Session, "pid": lease.PID, "challenge": challenge, "operation": operation, "connection": lease.Connection, "target_key": lease.TargetKey}
 		if requestID != "" {
 			request["incarnation"], request["token"], request["request_id"], request["revision"], request["text"] = lease.Incarnation, lease.Token, requestID, revision, text

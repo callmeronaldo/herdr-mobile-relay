@@ -65,6 +65,20 @@ test('waits for an async native submission before confirming it', async () => {
   expect(f.submitted).toHaveLength(1);
 });
 
+test('confirms an async native submission that clears the editor on completion', async () => {
+  const f = fixture();
+  const request = f.request(f.snapshot());
+  f.editor.onSubmit = value => { f.submitted.push(value); return Promise.resolve(); };
+  f.editor.handleInput = function (key) {
+    if (key !== '\r') return;
+    const value = this.getText();
+    this.onSubmit(value).then(() => this.setText(''));
+  };
+  expect((await f.ingress(request)).status).toBe('submitted');
+  expect(f.text()).toBe('');
+  expect(f.submitted).toEqual(['desktop mobile']);
+});
+
 test('leaves failed async native submissions unconfirmed even after the editor clears', async () => {
   for (const restore of [false, true]) {
     const f = fixture();

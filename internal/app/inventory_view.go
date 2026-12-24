@@ -287,6 +287,10 @@ func agentUpdateMessage(agent *coordinator.AgentState, messageType string) map[s
 		"prompt": agent.Prompt, "command": agent.Command, "options": agent.Options,
 		"approval_fingerprint": agent.ApprovalFingerprint, "interaction": agent.Interaction, "interaction_id": agent.InteractionID,
 	}
+	if agent.Shell {
+		message["shell"] = true
+		message["name"] = agent.Name
+	}
 	if agent.ScreenAttention != "" {
 		message["screen_attention"] = agent.ScreenAttention
 	}

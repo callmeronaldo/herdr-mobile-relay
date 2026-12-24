@@ -558,6 +558,10 @@ func (d *Dispatcher) failTopologyErr(requestID, action, paneID string, err error
 		public = "Herdr may have completed this command; refresh before retrying"
 	case class.kind == failureNotStarted:
 		public = notSentRetrySafe
+	case class.kind == failureOther:
+		if message := agentExitedMessage(err); message != "" {
+			public = message
+		}
 	}
 	if phase == "dispatched_unknown" {
 		data = uncertainOutcomeData()

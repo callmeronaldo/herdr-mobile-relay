@@ -889,7 +889,7 @@
         <button type="button" onclick={() => { composer = editorDraft; editorRevision = editorSnapshot!.revision; editorDirty = false; editorConflict = false; }}>Use computer draft</button>
         <button type="button" onclick={() => { editorRevision = editorSnapshot!.revision; editorDirty = composer !== editorDraft; editorConflict = false; }}>Keep phone draft and replace computer draft</button>
       </div>
-    {:else if normalPi && !editorReady && !piDelivery.uncertain && !sending && !piDelivery.pending && !editorProbing
+    {:else if normalPi && !editorReady && !piDelivery.uncertain && !sending && !piDelivery.pending && !editorProbing && !deliveryBlocked
       && (editorFailed || editorLoaded || !connection?.capabilities.includes('pi_editor')) && !readOnly && !noEchoActive}
       <p class="hint" role="status">Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.</p>
     {/if}

@@ -913,9 +913,8 @@ func (d *Dispatcher) failErr(requestID, action, paneID string, err error) *Comma
 	case failureNotStarted:
 		public = notSentRetrySafe
 	case failureOther:
-		var exited *herdr.AgentExitedError
-		if errors.As(err, &exited) {
-			public = exited.Error()
+		if message := agentExitedMessage(err); message != "" {
+			public = message
 		}
 	}
 	if phase == "dispatched_unknown" {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import AgentLogo from '$components/AgentLogo.svelte';
   import StatusMark from '$components/StatusMark.svelte';
-  import { agentStatusMark, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
+  import { agentStatusMark, displayName, homeAgentLabel, hostLabel, sessionName, tabName } from '$lib/agents';
   import type { Agent } from '$lib/types';
   import { workspaceGroups } from '$lib/workspaces';
 
@@ -36,7 +36,7 @@
               <StatusMark {...agentStatusMark(agent)} />
             </span>
             <span>
-              <strong>{displayName(agent)}</strong>
+              <strong>{agent.shell ? homeAgentLabel(agent) : displayName(agent)}</strong>
               <small>{[tabName(agent), sessionName(agent), hostLabel(agent) !== group.host ? `@${hostLabel(agent)}` : ''].filter(Boolean).join(' · ')}</small>
             </span>
           </button>

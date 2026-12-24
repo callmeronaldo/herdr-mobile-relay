@@ -6,6 +6,8 @@ import { createActivitySource, startActivityServer, listenPrivateSocket } from '
 
 const maxBytes = 2 * 1024 * 1024;
 const maxEntries = 4096;
+const discoveryDeadlineMs = 800;
+const editorSubmitDeadlineMs = 5500;
 const ownerKey = Symbol.for('herdr.mobile.commandBridge');
 const probeKey = Symbol.for('herdr.mobile.commandBridge.autocomplete');
 const text = (value, limit) => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, limit) : '';
@@ -137,7 +139,7 @@ export function createEditorIngress({ identity, sessionFile, incarnation, curren
       if (ready(request, editor) && ui.getEditorText() === request.text) editor.handleInput('\r');
       const cleared = submitted && ui.getEditorText() === '';
       if (completion) return completion.then(ok => {
-        if (ok && cleared) result.status = 'submitted';
+        if (ok && submitted && ui.getEditorText() === '') result.status = 'submitted';
         return { ...base, ...result };
       });
       if (cleared) result.status = 'submitted';
@@ -346,10 +348,15 @@ export async function startBridge({ instance, pane, session, sessionFile, pid = 
       if (closed || sockets.size >= 4) { socket.destroy(); return; }
       sockets.add(socket);
       const controller = new AbortController();
-      const deadline = setTimeout(() => {
-        controller.abort(new Error('Discovery timed out'));
-        socket.destroy();
-      }, 800);
+      let deadline;
+      const armDeadline = ms => {
+        clearTimeout(deadline);
+        deadline = setTimeout(() => {
+          controller.abort(new Error('Discovery timed out'));
+          socket.destroy();
+        }, ms);
+      };
+      armDeadline(discoveryDeadlineMs);
       socket.on('close', () => {
         clearTimeout(deadline);
         controller.abort(new Error('Discovery disconnected'));
@@ -384,6 +391,10 @@ export async function startBridge({ instance, pane, session, sessionFile, pid = 
         }
         if (['editor_snapshot', 'send_editor'].includes(request.operation)) {
           if (!editorIngress) { socket.destroy(); return; }
+          if (request.operation === 'send_editor') {
+            armDeadline(editorSubmitDeadlineMs);
+            socket.setTimeout(editorSubmitDeadlineMs + 500, () => socket.destroy());
+          }
           const result = await abortable(Promise.resolve(editorIngress(request)), controller.signal);
           if (!closed && !socket.destroyed) socket.end(`${JSON.stringify(result)}\n`);
           return;
