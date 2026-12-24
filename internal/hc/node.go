@@ -54,5 +54,12 @@ func (c *Client) piEnvironment(call coreCall) (map[string]string, error) {
 	if !ok || !utf8.Valid(path) || !utf8.Valid(dir) || !filepath.IsAbs(string(dir)) || strings.ContainsRune(string(dir), os.PathListSeparator) || bytes.Contains(dir, []byte{0}) {
 		return nil, failure()
 	}
-	return map[string]string{"PATH": string(path) + string(os.PathListSeparator) + string(dir)}, nil
+	segments := make([]string, 0, 2)
+	for _, segment := range filepath.SplitList(string(path)) {
+		if segment != "" {
+			segments = append(segments, segment)
+		}
+	}
+	segments = append(segments, string(dir))
+	return map[string]string{"PATH": strings.Join(segments, string(os.PathListSeparator))}, nil
 }

@@ -48,6 +48,8 @@ func TestPiEnvironment(t *testing.T) {
 	}{
 		{name: "node already on path"},
 		{name: "add discovered node", stdout: []byte("/core/bin:/usr/bin\x00/home/test/.nvm/current/bin"), want: map[string]string{"PATH": "/core/bin:/usr/bin:/home/test/.nvm/current/bin"}},
+		{name: "add discovered node to empty path", stdout: []byte("\x00/home/test/.nvm/current/bin"), want: map[string]string{"PATH": "/home/test/.nvm/current/bin"}},
+		{name: "drop empty path entries", stdout: []byte(":/core/bin::/usr/bin:\x00/home/test/bin"), want: map[string]string{"PATH": "/core/bin:/usr/bin:/home/test/bin"}},
 		{name: "invalid result", stdout: []byte("not-an-absolute-directory"), fail: true},
 		{name: "invalid directory", stdout: []byte("/usr/bin\x00relative"), fail: true},
 		{name: "probe failed", code: 1, fail: true},
