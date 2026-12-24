@@ -25,8 +25,7 @@
   import { observeAgentAttention } from '$lib/attention.svelte';
   import {
     agentContextLabel,
-    agentStatusGroup,
-    agentStatusMarks,
+    agentStatusMark,
     displayName,
     homeAgentLabel,
     hostLabel,
@@ -190,13 +189,13 @@
   });
   const headerMeta = $derived(activeAgent
     ? chatChrome
-      ? [activeRelayReady ? agentStatusMarks[agentStatusGroup(activeAgent)].label : relayStatusMark(activeConnection).label, activeAgent.agent, hostLabel(activeAgent)].filter(Boolean).join(' · ')
+      ? [activeRelayReady ? agentStatusMark(activeAgent).label : relayStatusMark(activeConnection).label, activeAgent.agent, hostLabel(activeAgent)].filter(Boolean).join(' · ')
       : [historyTools && (historyTools.mode === 'activity' ? 'Full history' : 'Conversation'), terminalSecondaryLabel(activeAgent)].filter(Boolean).join(' · ')
     : '');
   const headerIndicator = $derived.by(() => {
     if (activeAgent) {
       return activeRelayReady
-        ? agentStatusMarks[agentStatusGroup(activeAgent)]
+        ? agentStatusMark(activeAgent)
         : relayStatusMark(activeConnection);
     }
     return {

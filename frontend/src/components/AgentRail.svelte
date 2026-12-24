@@ -1,7 +1,7 @@
 <script lang="ts">
   import AgentLogo from '$components/AgentLogo.svelte';
   import StatusMark from '$components/StatusMark.svelte';
-  import { agentStatusGroup, agentStatusMarks, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
+  import { agentStatusMark, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
   import type { Agent } from '$lib/types';
   import { workspaceGroups } from '$lib/workspaces';
 
@@ -32,8 +32,8 @@
         {#each group.agents as agent (agent.pane_id)}
           <button class:active={agent.pane_id === active.pane_id} type="button" aria-current={agent.pane_id === active.pane_id ? 'page' : undefined} onclick={() => onopen(agent)}>
             <span class="agent-identity">
-              <AgentLogo agent={agent.agent} />
-              <StatusMark {...agentStatusMarks[agentStatusGroup(agent)]} />
+              <AgentLogo agent={agent.agent} shell={agent.shell} />
+              <StatusMark {...agentStatusMark(agent)} />
             </span>
             <span>
               <strong>{displayName(agent)}</strong>

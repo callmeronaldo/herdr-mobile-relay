@@ -3,7 +3,7 @@
   import AgentLogo from '$components/AgentLogo.svelte';
   import StatusMark from '$components/StatusMark.svelte';
   import AppDialog from '$components/ui/AppDialog.svelte';
-  import { agentStatusGroup, agentStatusMarks, homeAgentLabel, hostLabel, sessionName, tabName } from '$lib/agents';
+  import { agentStatusMark, homeAgentLabel, hostLabel, sessionName, tabName } from '$lib/agents';
   import type { Agent } from '$lib/types';
   import {
     agentSearchText,
@@ -69,8 +69,8 @@
               <div class="jump-result">
                 <button type="button" aria-describedby={agent.cwd ? description : undefined} onclick={() => choose(agent)}>
                   <span class="agent-identity">
-                    <AgentLogo agent={agent.agent} />
-                    <StatusMark {...agentStatusMarks[agentStatusGroup(agent)]} />
+                    <AgentLogo agent={agent.agent} shell={agent.shell} />
+                    <StatusMark {...agentStatusMark(agent)} />
                   </span>
                   <span>
                     <strong>{homeAgentLabel(agent)}</strong>

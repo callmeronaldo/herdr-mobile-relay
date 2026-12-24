@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import AgentList from '$components/AgentList.svelte';
+import AgentRail from '$components/AgentRail.svelte';
 import GlobalJump from '$components/GlobalJump.svelte';
 import TerminalView from '$components/TerminalView.svelte';
 import { agentStatusGroup } from '$lib/agents';
@@ -119,6 +120,29 @@ describe('adopted navigation and terminal controls', () => {
     expect(screen.getByText(cwd, { selector: '.jump-pane-path' })).toBeVisible();
     expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /review-tests/ })).toBeNull();
     expect(onselect).not.toHaveBeenCalled();
+  });
+
+  it('presents shared terminal sessions as Terminal in overview, rail and jump', () => {
+    const shell = agent({ shell: true, agent: '', status: 'terminal', name: 'work-shell', pane_id: 'relay-a::shell', raw_pane_id: 'shell' });
+    const connections = new Map([['relay-a', {
+      status: 'connected', inventory: { state: 'ready' }, capabilities: [],
+    } as unknown as RelayConnectionView]]);
+    const list = render(AgentList, { agents: [shell], relays: [], connections, responding: new Set<string>(), onopen: vi.fn() });
+    const row = screen.getByRole('button', { name: 'Open Terminal: work-shell on Laptop' });
+    expect(row).toHaveAccessibleDescription('Terminal');
+    expect(row.querySelector('.agent-logo')).toHaveAttribute('aria-label', 'Terminal');
+    list.unmount();
+
+    const rail = render(AgentRail, { agents: [shell], active: shell, onopen: vi.fn(), onjump: vi.fn() });
+    expect(rail.container.querySelector('.agent-logo')).toHaveAttribute('aria-label', 'Terminal');
+    expect(within(rail.container).getAllByRole('img', { name: 'Terminal' })).toHaveLength(2);
+    rail.unmount();
+
+    const jump = render(GlobalJump, { open: true, agents: [shell], onselect: vi.fn() });
+    const result = screen.getByRole('button', { name: /Terminal: work-shell/ });
+    expect(result.querySelector('.agent-logo')).toHaveAttribute('aria-label', 'Terminal');
+    expect(within(result).getAllByRole('img', { name: 'Terminal' }).length).toBeGreaterThan(0);
+    jump.unmount();
   });
 
   it('describes the full quick question once and submits its original interaction', async () => {
