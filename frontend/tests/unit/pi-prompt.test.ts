@@ -141,6 +141,20 @@ it.each(['not_started', 'dispatched_unknown'])('preserves existing unknown-dispa
   expect(sends()).toHaveLength(1);
 });
 
+it('stops capability polling and hides the Pi notice during a hidden terminal prompt', async () => {
+  const { view, frame } = await mount();
+  const probes = commands('get_pi_prompt_capability').length;
+  await view.rerender({ agent, dispatchBlocked: promptDispatchRestriction(agent), frame: { ...frame, noEcho: true, noEchoPrompt: 'Password:' } });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(commands('get_pi_prompt_capability')).toHaveLength(probes);
+  expect(screen.queryByText('For live Pi replies, find Pi Integration in Settings and enable it, then /reload Pi.')).not.toBeInTheDocument();
+});
+
+it('recognizes Pi aliases for blocked prompt targets', () => {
+  expect(piPromptTarget({ ...agent, agent: 'PiCodingAgent' })).toBe(true);
+  expect(piPromptTarget({ ...agent, agent: 'picodingagent' })).toBe(true);
+});
+
 it('excludes attachments, hidden/tainted drafts, reader devices and expired capabilities', async () => {
   const { view, frame } = await mount();
   expect(screen.getByRole('button', { name: 'Attach' })).toBeDisabled();

@@ -6,6 +6,22 @@ import (
 	"testing"
 )
 
+func TestPiEligibilityUsesCanonicalAgentAliases(t *testing.T) {
+	for _, name := range []string{"pi", "PiCodingAgent", "picodingagent"} {
+		blocked := &AgentState{PaneID: "pane-1", Agent: name, Status: "blocked", SessionID: "session", AttentionKind: "unknown"}
+		if !PiPromptEligible(blocked) {
+			t.Fatalf("PiPromptEligible(%q) = false", name)
+		}
+		idle := &AgentState{PaneID: "pane-1", Agent: name, Status: "idle", SessionID: "session"}
+		if !PiEditorEligible(idle) {
+			t.Fatalf("PiEditorEligible(%q) = false", name)
+		}
+	}
+	if PiPromptEligible(&AgentState{PaneID: "pane-1", Agent: "codex", Status: "blocked", SessionID: "session"}) {
+		t.Fatal("non-Pi agent was eligible for Pi prompt")
+	}
+}
+
 func TestPiPromptAdmissionAndNoTerminalFallback(t *testing.T) {
 	for _, scenario := range []string{"valid", "secret", "read-failed", "session-replaced", "working", "unblocked", "approval", "other-provider"} {
 		t.Run(scenario, func(t *testing.T) {
