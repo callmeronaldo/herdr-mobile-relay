@@ -136,6 +136,7 @@ describe('adopted navigation and terminal controls', () => {
     const rail = render(AgentRail, { agents: [shell], active: shell, onopen: vi.fn(), onjump: vi.fn() });
     expect(rail.container.querySelector('.agent-logo')).toHaveAttribute('aria-label', 'Terminal');
     expect(within(rail.container).getAllByRole('img', { name: 'Terminal' })).toHaveLength(2);
+    expect(rail.container.querySelector('.agent-rail-groups strong')).toHaveTextContent('Terminal: work-shell');
     rail.unmount();
 
     const jump = render(GlobalJump, { open: true, agents: [shell], onselect: vi.fn() });

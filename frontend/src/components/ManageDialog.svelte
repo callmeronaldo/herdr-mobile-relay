@@ -5,7 +5,7 @@
   import ManageKeyRow from '$components/ManageKeyRow.svelte';
   import { agentOpeningRoute } from '$lib/agent-navigation';
   import { isAgentView, paneViewPreferenceKey } from '$lib/agent-view';
-  import { agentKind, displayName, hostLabel, sessionName, tabName } from '$lib/agents';
+  import { agentKind, displayName, homeAgentLabel, hostLabel, sessionName, tabName } from '$lib/agents';
   import { defaultAgentView, paneAgentViewOverrides, setPaneAgentView } from '$lib/preferences';
   import { targetRefMatchesAgent } from '$lib/resource-id';
   import { replaceView } from '$lib/router';
@@ -206,7 +206,7 @@
   }
 </script>
 
-<AppDialog id="manage-agent-dialog" bind:open title={agent?.shell ? 'Manage Terminal' : 'Manage Agent'} description={agent ? `${displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
+<AppDialog id="manage-agent-dialog" bind:open title={agent?.shell ? 'Manage Terminal' : 'Manage Agent'} description={agent ? `${agent.shell ? homeAgentLabel(agent) : displayName(agent)} @${hostLabel(agent)}` : 'Agent unavailable'}>
   {#if renameMode}
     <form class="form-stack" onsubmit={(event) => {
       event.preventDefault();

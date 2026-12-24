@@ -221,14 +221,20 @@ func exchange(ctx context.Context, directory string, identity Identity, operatio
 	return result, nil
 }
 
+const bridgeRoundTripTimeout = 1200 * time.Millisecond
+
 func roundTrip(ctx context.Context, directory string, pid, limit int, newRequest func(challenge string) (any, error), response any) (string, bool, error) {
+	return roundTripWithTimeout(ctx, directory, pid, limit, bridgeRoundTripTimeout, newRequest, response)
+}
+
+func roundTripWithTimeout(ctx context.Context, directory string, pid, limit int, timeout time.Duration, newRequest func(challenge string) (any, error), response any) (string, bool, error) {
 	select {
 	case slots <- struct{}{}:
 		defer func() { <-slots }()
 	default:
 		return "", false, errors.New("bridge busy")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, err := openBridgeConnection(ctx, directory, pid)
 	if err != nil {

@@ -68,6 +68,14 @@ func uncertainOutcomeData() map[string]any {
 	return map[string]any{"dispatched_unknown": true}
 }
 
+func agentExitedMessage(err error) string {
+	var exited *herdr.AgentExitedError
+	if errors.As(err, &exited) {
+		return exited.Error()
+	}
+	return ""
+}
+
 func failureSummary(action, message string) string {
 	return strings.ReplaceAll(action, "_", " ") + " failed: " + message
 }
