@@ -26,9 +26,14 @@ project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep Pi draft polling and integration notices out of the way while the terminal is asking for a hidden value.
+- Show shared terminal sessions as Terminal in the session overview, agent rail and search results instead of Status unknown.
+- On herdr-core, avoid adding an empty PATH entry when Node discovery finds a runtime for Pi.
 - Keep the phone's Pi send button available while Pi streams live terminal output, instead of dropping the fresh pane observation on incremental updates.
 - On herdr-core, keep Pi Conversation matched to the current Pi session when a stale terminal session label remains after a Pi session change, instead of falling back to Terminal.
 - Show the computer's Pi draft on the phone and submit only the reviewed text, preventing unseen desktop input from being sent with a phone reply.
+- Keep drafts savable in an idle conversation while still keeping hidden terminal input off the phone.
+- Keep an open conversation updating if another relay reconnects or the first terminal read fails.
 - Refresh recent recorded Pi messages and cached Kimi conversations after same-size edits even when file timestamps do not change.
 - Reject changed single-file history snapshots when older messages are edited, while keeping ordinary appends readable.
 - On macOS, restart the previous service when a plugin update fails and rolls back.
