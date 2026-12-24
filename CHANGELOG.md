@@ -42,8 +42,7 @@ project follows [Semantic Versioning](https://semver.org/).
 - Terminal snapshots use a fingerprint only for the content and line budget currently held by the phone; switching budgets requests a fresh snapshot.
 - Refresh terminal input metadata only from a fresh observation, including when older relays return an unchanged snapshot without metadata.
 - Select the Mandarin voice supported by the original eSpeak engine.
-- Keep drafts savable in an idle conversation while still keeping hidden terminal input off the phone.
-- Keep an open conversation updating if another relay reconnects or the first terminal read fails.
+
 ## [0.30.1] - 2026-12-16
 
 ### Changed
