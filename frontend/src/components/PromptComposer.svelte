@@ -57,6 +57,9 @@
   let editorDirty = $state(false);
   let editorConflict = $state(false);
   let editorTick = $state(0);
+  let editorRefresh = $state(0);
+  let editorProbing = $state(false);
+  let editorFailed = $state(false);
   const bridgeReady = $derived.by(() => {
     void piCapabilityTick;
     void connection;
@@ -105,7 +108,10 @@
     ? slashCatalogIdentity : '');
   $effect(() => {
     const key = editorProbeKey;
+    void editorRefresh;
     editorSnapshot = null;
+    editorProbing = false;
+    editorFailed = false;
     if (!key) return;
     let cancelled = false;
     let pending = false;
@@ -113,10 +119,12 @@
     const refresh = async () => {
       if (pending) return;
       pending = true;
+      editorProbing = true;
       try {
         const snapshot = await relayStore.loadPiEditor(target);
         if (cancelled) return;
         editorSnapshot = snapshot;
+        editorFailed = false;
         relayStore.readPane(target, false, 30);
         if (sending || piDelivery.pending || piDelivery.uncertain) return;
         editorDraft = snapshot.draft;
@@ -137,8 +145,15 @@
             editorConflict = false;
           }
         }
-      } catch { if (!cancelled) editorSnapshot = null; }
-      finally { pending = false; }
+      } catch {
+        if (!cancelled) {
+          editorSnapshot = null;
+          editorFailed = true;
+        }
+      } finally {
+        pending = false;
+        if (!cancelled) editorProbing = false;
+      }
     };
     void untrack(refresh);
     const timer = setInterval(() => { editorTick += 1; void refresh(); }, 2_000);
@@ -153,6 +168,7 @@
     untrack(() => {
       if (submission.unchanged && composer === submission.text) composer = '';
       editorLoaded = false;
+      if (!submission.unchanged) editorRevision = '';
       editorDirty = !submission.unchanged || Boolean(composer);
       editorConflict = false;
     });
@@ -419,7 +435,10 @@
       }
     } catch (error) {
       const unknown = dispatchFlag(error, 'dispatched_unknown');
-      if (editor && dispatchFlag(error, 'draft_conflict')) editorConflict = true;
+      if (editor && dispatchFlag(error, 'draft_conflict')) {
+        editorConflict = true;
+        editorRefresh += 1;
+      }
       if (!editor && mounted && targetRefMatchesAgent(identity, agent) && !composer && !unknown
         && (!adapter?.filter || dispatchFlag(error, 'not_started'))) composer = submittedDraft;
       const detail = error instanceof Error ? error.message : adapter?.failureMessage || 'Prompt could not be sent.';
@@ -870,7 +889,8 @@
         <button type="button" onclick={() => { composer = editorDraft; editorRevision = editorSnapshot!.revision; editorDirty = false; editorConflict = false; }}>Use computer draft</button>
         <button type="button" onclick={() => { editorRevision = editorSnapshot!.revision; editorDirty = composer !== editorDraft; editorConflict = false; }}>Keep phone draft and replace computer draft</button>
       </div>
-    {:else if normalPi && !editorReady && !piDelivery.uncertain && !readOnly && !noEchoActive}
+    {:else if normalPi && !editorReady && !piDelivery.uncertain && !sending && !piDelivery.pending && !editorProbing
+      && (editorFailed || editorLoaded || !connection?.capabilities.includes('pi_editor')) && !readOnly && !noEchoActive}
       <p class="hint" role="status">Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.</p>
     {/if}
     {#if !readOnly && piDelivery.uncertain}

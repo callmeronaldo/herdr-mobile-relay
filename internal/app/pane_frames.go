@@ -17,10 +17,15 @@ import (
 )
 
 func (s *Server) handleReadPane(ctx context.Context, client *transport.ClientConn, inbound protocol.Inbound) {
+	_, authenticated := client.Identity()
+	if inbound.Target != nil && validateExactPaneTarget(s.state, inbound, authenticated) != nil {
+		s.hub.Send(client, protocol.ErrorResponse(inbound.RequestID, protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})))
+		return
+	}
 	request := s.paneReadRequest(client, inbound)
 	s.stopPaneWatch(client.ID(), inbound.PaneID)
 	resp := s.preparePaneResponse(request, s.dispatcher.HandleReadPane(ctx, request))
-	if inbound.Target != nil && validateExactPaneTarget(s.state, inbound, true) != nil {
+	if inbound.Target != nil && validateExactPaneTarget(s.state, inbound, authenticated) != nil {
 		s.hub.Send(client, protocol.ErrorResponse(inbound.RequestID, protocol.NewApiError(protocol.ErrorInvalidRequest, map[string]any{"field": "target"})))
 		return
 	}
