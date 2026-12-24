@@ -640,10 +640,9 @@ test('keeps the Pi desktop UI separate from the generic mobile composer', async 
   await expect(terminal.locator('.agent-current-ui-start')).toHaveCount(0);
 
   await prompt.fill('@AGENTS.md');
-  await page.getByRole('button', { name: 'Send prompt' }).click();
-  await expect.poll(async () => (await commands(page)).find((command) => command.type === 'submit_prompt')).toMatchObject({
-    pane_id: 'w1:p1', text: '@AGENTS.md',
-  });
+  await expect(page.getByRole('button', { name: 'Send prompt' })).toBeDisabled();
+  await expect(page.getByText('Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.')).toBeVisible();
+  expect((await commands(page)).filter((command) => command.type === 'submit_prompt')).toHaveLength(0);
   expect((await commands(page)).filter((command) => (
     command.type === 'send_keys' && JSON.stringify(command.keys) === JSON.stringify(['ctrl+c'])
   ))).toHaveLength(0);
