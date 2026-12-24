@@ -180,6 +180,24 @@ it.each(['none', 'different', 'same'])('handles a view change while sending and 
   expect(commands('send_pi_editor')).toHaveLength(1);
 });
 
+it('does not treat a new phone edit during an in-flight send as a computer conflict', async () => {
+  holdSend = true;
+  const view = await mount();
+  await fireEvent.input(input(), { target: { value: '123456abc' } });
+  await submit();
+  expect(releaseSend).toBeDefined();
+  view.unmount();
+  const next = await mount();
+  await fireEvent.input(input(), { target: { value: 'next phone edit' } });
+  releaseSend!();
+  await vi.advanceTimersByTimeAsync(0);
+  await frame(next);
+  await vi.advanceTimersByTimeAsync(2_000);
+  await frame(next);
+  expect(input()).toHaveValue('next phone edit');
+  expect(screen.queryByText('The computer draft changed. Choose which draft to use before sending.')).not.toBeInTheDocument();
+});
+
 it('refreshes an unchanged phone draft when the computer edits or sends', async () => {
   const view = await mount();
   draft = 'desktop edit'; revision = 'e'.repeat(64); now += 2000;
@@ -281,7 +299,7 @@ it('does not silently resolve an existing phone/computer draft conflict on refre
 });
 
 it('preserves the phone draft when the computer changes between refresh and send', async () => {
-  await mount();
+  const view = await mount();
   await fireEvent.input(input(), { target: { value: 'phone edit' } });
   draft = 'new desktop'; revision = 'e'.repeat(64);
   await submit();
@@ -289,6 +307,13 @@ it('preserves the phone draft when the computer changes between refresh and send
   expect(commands('send_pi_editor')).toHaveLength(1);
   expect(commands('submit_prompt')).toHaveLength(0);
   expect(screen.getByRole('button', { name: 'Send prompt' })).toBeDisabled();
+  await vi.advanceTimersByTimeAsync(0);
+  await frame(view);
+  expect(screen.getByText('new desktop')).toBeInTheDocument();
+  await fireEvent.click(screen.getByRole('button', { name: 'Keep phone draft and replace computer draft' }));
+  await submit();
+  expect(commands('send_pi_editor')).toHaveLength(2);
+  expect(commands('send_pi_editor')[1]).toMatchObject({ text: 'phone edit', expected_revision: 'e'.repeat(64) });
 });
 
 it.each([false, true])('renames Pi only when the computer editor is empty (has draft: %s)', async hasDraft => {
@@ -342,6 +367,23 @@ it('never dispatches normal Pi input to a hidden terminal prompt', async () => {
   expect(commands('send_pi_editor')).toHaveLength(0);
   expect(commands('submit_prompt')).toHaveLength(0);
   expect(JSON.stringify(localStorage)).not.toContain('private value');
+});
+
+it('does not show the editor notice while the first snapshot loads or a send is pending', async () => {
+  holdSnapshot = true;
+  const view = await mount();
+  expect(releaseSnapshot).toBeDefined();
+  expect(screen.queryByText('Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.')).not.toBeInTheDocument();
+  releaseSnapshot!();
+  await frame(view);
+  holdSend = true;
+  await fireEvent.input(input(), { target: { value: '123456abc' } });
+  await submit();
+  expect(releaseSend).toBeDefined();
+  expect(screen.queryByText('Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.')).not.toBeInTheDocument();
+  releaseSend!();
+  await frame(view);
+  expect(screen.queryByText('Pi sending needs a focused editor and current Pi Integration. Check the computer or reload Pi.')).not.toBeInTheDocument();
 });
 
 it('stops editor polling and hides its notice during a hidden terminal prompt', async () => {
