@@ -96,6 +96,48 @@ func TestSingleFileSnapshotValidationConcurrency(t *testing.T) {
 	}
 }
 
+func TestSingleFileSnapshotValidationReadsOnlyCapturedPrefix(t *testing.T) {
+	reader, home := testReader(t)
+	path := filepath.Join(home, ".claude", "projects", "-work", testSessionID+".jsonl")
+	writeRows(t, path,
+		map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first"}},
+		map[string]any{"type": "assistant", "uuid": "a1", "message": map[string]any{"content": strings.Repeat("x", 70*1024)}},
+		map[string]any{"type": "user", "uuid": "u2", "message": map[string]any{"content": "last"}},
+	)
+	options := DefaultBrowserOptions()
+	options.RecentBytes = 1
+	browser := newTestBrowser(t, reader, options)
+	scope := BrowseScope{Provider: "claude", CWD: "/work", SessionID: testSessionID}
+	latest, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Limit: 1})
+	if err != nil || latest.NextCursor == "" {
+		t.Fatalf("latest = %+v, err = %v", latest, err)
+	}
+	preparing, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Cursor: latest.NextCursor, Limit: 1})
+	if err != nil || preparing.NextCursor == "" {
+		t.Fatalf("preparing = %+v, err = %v", preparing, err)
+	}
+	ready := waitForReadySnapshot(t, browser, scope, preparing.NextCursor, 1)
+	if ready.NextCursor == "" {
+		t.Fatal("snapshot has no older page")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var validationBytes int64
+	setBrowserObserver(browser, "validation_read", func(observation browserObservation) {
+		validationBytes += observation.bytes
+	})
+	defer setBrowserObserver(browser, "validation_read", nil)
+	page, err := browser.ReadPage(t.Context(), BrowseRequest{Scope: scope, Cursor: ready.NextCursor, Limit: 1})
+	if err != nil || page.State != BrowseReady {
+		t.Fatalf("snapshot page = %+v, err = %v", page, err)
+	}
+	if validationBytes != info.Size() {
+		t.Fatalf("validation read %d bytes, want only the captured prefix %d", validationBytes, info.Size())
+	}
+}
+
 func TestSingleFileSnapshotValidatesCapturedContent(t *testing.T) {
 	for _, test := range []struct {
 		name       string
