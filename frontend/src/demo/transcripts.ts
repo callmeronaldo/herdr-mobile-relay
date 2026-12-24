@@ -127,7 +127,7 @@ $ ${searchCheck.command}
 → Read docs/release-notes.md
   Preview checklist matches the UI.
 Checking keyboard focus and the empty search state…`,
-  'atlas-fixtures-terminal': `Pi · Fixture checks
+  'atlas-fixtures-terminal': `Codex · Fixture checks
 Sample session · search rollout
 
 > Check the fixtures in fix/one

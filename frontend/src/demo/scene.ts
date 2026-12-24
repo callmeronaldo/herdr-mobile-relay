@@ -189,7 +189,7 @@ export function createDemoScene(epoch: number): DemoComputer[] {
           generation: 1, agent_session_id: 'atlas-fixtures-session',
           workspace_id: 'w4', cwd: linked,
           tab_id: 'w4:t2', tab_number: 2, tab_order: 2, tab_label: 'Fixture checks',
-          agent: 'pi', project: 'Fixture checks', status: 'done',
+          agent: 'codex', project: 'Fixture checks', status: 'done',
           pane_revision: 1, activity_seq: 1, ...activity(32, true),
         },
       ],

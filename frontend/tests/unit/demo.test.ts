@@ -65,7 +65,7 @@ describe('demo scene', () => {
     ));
     const [approval, question, ready] = agents;
     expect(agents.map(agentStatusGroup)).toEqual(['blocked', 'blocked', 'ready', 'working', 'done']);
-    expect(agents.map(({ agent }) => agent)).toEqual(['codex', 'claude', 'pi', 'opencode', 'pi']);
+    expect(agents.map(({ agent }) => agent)).toEqual(['codex', 'claude', 'pi', 'opencode', 'codex']);
     const [project, worktree] = atlas.workspaces;
     expect(project.worktree).toMatchObject({ repo_root: '/home/demo/project', checkout_path: project.cwd, is_linked_worktree: false });
     expect(worktree.worktree).toMatchObject({
