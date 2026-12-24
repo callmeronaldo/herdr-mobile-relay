@@ -11,6 +11,7 @@
   import {
     agentLastActiveAt,
     agentStatusGroup,
+    agentStatusMark,
     agentStatusMarks,
     agentStatusSinceAt,
     approvalButtonVariant,
@@ -405,7 +406,7 @@
       {@const interaction = questionInteraction(agent)}
       {@const options = approvalOptions(agent)}
       {@const group = agentStatusGroup(agent)}
-      {@const mark = agentStatusMarks[group]}
+      {@const mark = agentStatusMark(agent)}
       {@const blocked = group === 'blocked'}
       {@const label = homeAgentLabel(agent)}
       {@const meta = agentMeta(agent, compact)}
@@ -427,7 +428,7 @@
           onkeydown={reorderWorkspace ? (event) => handleTabOrderKey(event, reorderWorkspace, reorderTabId ?? '') : undefined}
           onclick={() => onopen(agent)}
         >
-          <AgentLogo agent={agent.agent} />
+          <AgentLogo agent={agent.agent} shell={agent.shell} />
           <span class="agent-copy">
             <span class="agent-project">{label}{#if !compact} <span class="host-badge">@{hostLabel(agent)}</span>{/if}</span>
             {#if meta}<span class="agent-meta">{meta}</span>{/if}

@@ -21,6 +21,9 @@ describe('Chat-first presentation', () => {
     connections.delete('A');
     expect(needsChatAttention(a, connections)).toBe(false);
     expect(chatSessionStatus(a, connections).label).toBe('Offline');
+    const shell = agent('C', { shell: true, status: 'terminal' });
+    connections.set('C', connected);
+    expect(chatSessionStatus(shell, connections)).toMatchObject({ shape: 'dash', tone: 'muted', label: 'Terminal' });
   });
   it('preserves question boundaries and original tool order', () => {
     const tools = ['Read', 'Bash', 'AskUserQuestion', 'Edit'].map(name => ({ name }));

@@ -59,10 +59,10 @@
 </script>
 
 <script lang="ts">
-  let { agent = '' }: { agent?: string } = $props();
+  let { agent = '', shell = false }: { agent?: string; shell?: boolean } = $props();
 
-  const kind = $derived(agentLogoKind(agent));
-  const label = $derived(agentLogoLabel(kind, agent));
+  const kind = $derived(shell ? 'generic' : agentLogoKind(agent));
+  const label = $derived(shell ? 'Terminal' : agentLogoLabel(kind, agent));
 </script>
 
 <span class={`agent-logo agent-logo-${kind}`} role="img" aria-label={label} title={label}>

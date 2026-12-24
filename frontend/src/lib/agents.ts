@@ -82,6 +82,10 @@ export const agentStatusMarks = {
   other: { shape: 'dash', tone: 'muted', label: 'Status unknown' },
 } as const satisfies Record<string, StatusAppearance & { label: string }>;
 
+export function agentStatusMark(agent: Partial<Agent> | null | undefined): StatusAppearance & { label: string } {
+  return agent?.shell ? { ...agentStatusMarks.other, label: 'Terminal' } : agentStatusMarks[agentStatusGroup(agent)];
+}
+
 export function hostLabel(agent: Partial<Agent>): string {
   return String(agent.relay_label || agent.host || 'relay');
 }
